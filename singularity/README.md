@@ -1,7 +1,8 @@
 # ArmoniK on Jean Zay (Singularity + Slurm)
 
 Scripts to run ArmoniK (core 0.41.2) with the HtcMock sample on the Jean Zay supercomputer, without Kubernetes:
-MongoDB and ActiveMQ run as plain processes, the ArmoniK components run as Singularity containers.
+MongoDB and ActiveMQ run as plain processes, the ArmoniK components run as Singularity containers or, as an option,
+natively on the host.
 
 ## Prerequisites
 
@@ -93,6 +94,26 @@ Logs are written to `$WORK_SHARED/armonik/<job id>/logs`:
 - one sub-directory per scenario with its `client.log` (`client.log` at the top for `run.slurm.sh`);
 - `mongodb.log`, `activemq.log` (copied at the end of the job) and, for the test job, `top-services.log` which samples
   the CPU usage of MongoDB, ActiveMQ and the control plane.
+
+### Queue, storage and agents
+
+The settings of the deployment are environment variables documented at the top of `deploy.slurm.sh`, passed with
+`sbatch --export=ALL,NAME=value,...`. The main ones:
+
+- `QUEUE=broker` replaces ActiveMQ by the ArmoniK Broker (`broker-start.sh`, `broker.env`); `BROKER_AFFINITY` sends a
+  task preferably to a node that holds its inputs, and every other `BROKER_*` variable is passed to the broker server.
+- `NODE_CACHE` and `CACHE_EVICTION` give the agents of a node one data cache in `/dev/shm`, emptied beyond the given
+  fraction of `/dev/shm`.
+- `WORKER_IMAGE=native` runs a worker built on the host (`WORKER_CMD`, environment `WORKER_ENV`) instead of an image;
+  the workers start before the agents, since an agent whose worker is not up yet fails its health check for good.
+  `AGENT_NATIVE` then runs the agent from a directory published with `dotnet publish` from ArmoniK.Core, without
+  image; `AGENT_SHM_BINDS=false` keeps its folders and the cache on one mount, so that outputs are moved, not copied.
+- `OBJECT=redis` keeps the object storage in a Redis Cluster in the RAM of the nodes (`redis-start.sh`,
+  `object-redis.env`), without persistence; the data of the whole session must fit, since nothing is deleted before
+  its end. The cluster uses the IPv4 address of each node: `getent hosts` may return an IPv6 link-local address.
+- `AGENT_CHUNK` sets the size of the chunks in which the agents write their outputs to the object storage.
+
+`build-images.sh <tag>` builds the images of a tag and adds them to the container manager.
 
 ### Upgrading ArmoniK
 

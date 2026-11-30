@@ -14,6 +14,7 @@
 # Scenarios are given as arguments (default: a-smoke b-compute c-data), each one is singularity/scenarios/<name>.env
 # except a-smoke which uses the default singularity/htcmock.env, e.g.:
 #   sbatch -A <project>@cpu singularity/test.slurm.sh a-smoke d-bench
+#   sbatch -A <project>@cpu --export=ALL,ARMONIK_VERSION=<tag>,QUEUE=broker singularity/test.slurm.sh a-smoke
 
 source singularity/deploy.slurm.sh
 
@@ -65,3 +66,24 @@ for dir in $LOGS_DIR/*/; do
     [ -n "$(ls $dir/agent*.log 2>/dev/null)" ] || continue
     echo "$(basename $dir): $(cat $dir/agent*.log | grep -c 'Process task output is')"
 done
+
+# Prometheus metrics of the broker and of every agent (data cache hits/misses, affinity)
+mkdir -p $LOGS_DIR/metrics
+[ "$QUEUE" = broker ] && curl -s http://127.0.0.1:8080/metrics > $LOGS_DIR/metrics/broker.txt
+for node in $SLURMD_NODENAME $trimmed; do
+    if [ $node = $SLURMD_NODENAME ]; then n=$NUM_COMPUTE_FIRST; else n=$NUM_COMPUTE_OTHERS; fi
+    for i in $(seq $n); do
+        i=$(printf "%03d" $i)
+        curl -s --max-time 5 http://$node:5$i/metrics > $LOGS_DIR/metrics/$node-agent$i.txt
+    done
+done
+
+echo "===== Agent data cache metrics (sum over the agents of each node)"
+for node in $SLURMD_NODENAME $trimmed; do
+    cat $LOGS_DIR/metrics/$node-agent*.txt | grep -i -E '^[a-z_]*cache[a-z_]*(\{[^}]*\})? ' |
+        awk -v node=$node '{ key = $1; sum[key] += $2 } END { for (k in sum) printf "%s %s %.0f\n", node, k, sum[k] }' | sort
+done
+if [ "$QUEUE" = broker ]; then
+    echo "===== Broker affinity metrics"
+    grep -i -E '^[a-z_]*(affinity|mirror)[a-z_]*(\{[^}]*\})? ' $LOGS_DIR/metrics/broker.txt
+fi

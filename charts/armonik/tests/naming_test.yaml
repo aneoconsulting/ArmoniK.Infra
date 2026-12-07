@@ -68,6 +68,18 @@ tests:
           path: data.control-plane-events
           value: dC1jb250cm9sLXBsYW5lLWV2ZW50cy5yZWwuc3ZjLmNsdXN0ZXIubG9jYWw6MTA4MA== # t-control-plane-events.rel.svc.cluster.local:1080
 
+  - it: URLs Secret follows the control plane fullnameOverride for the events Service
+    template: secrets/armonik-urls.yaml
+    set:
+      control-plane:
+        fullnameOverride: cp
+        events:
+          enabled: true
+    asserts:
+      - equal:
+          path: data.control-plane-events
+          value: Y3AtZXZlbnRzLnJlbC5zdmMuY2x1c3Rlci5sb2NhbDoxMDgw # cp-events.rel.svc.cluster.local:1080
+
   - it: URLs Secret takes the events URL from ingress.control_plane_events_url
     template: secrets/armonik-urls.yaml
     set:

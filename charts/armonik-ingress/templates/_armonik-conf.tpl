@@ -94,7 +94,13 @@ Usage:
         multi-cluster load balancer, which fronts the main control plane only. */}}
 {{- $eventsUrl := $root.Values.control_plane_events_url | default "" }}
 {{- $eventsServer := "" }}
+{{- $mainServer := "" }}
 {{- if not $root.Values.loadBalancer.enabled }}
+  {{- if $root.Values.control_plane_url }}
+    {{- $mainServer = $root.Values.control_plane_url | quote }}
+  {{- else if $useEso }}
+    {{- $mainServer = `{{ index . "control-plane" | quote }}` }}
+  {{- end }}
   {{- if $eventsUrl }}
     {{- $eventsServer = $eventsUrl | quote }}
   {{- else if $useEso }}
@@ -160,6 +166,12 @@ upstream armonik {
 upstream armonik_events {
     zone armonik_events_zone {{ $zoneSize }};
     server {{ $eventsServer }} resolve;
+    {{- if $mainServer }}
+    # No live events pod (none ready, or the Deployment removed while this conf is not reloaded): the
+    # main control plane. nginx retries there before any byte reaches the client; an error_page
+    # redirect would not, as it drops the gRPC request body.
+    server {{ $mainServer }} resolve backup;
+    {{- end }}
     keepalive 128;
     keepalive_time 8h;
     keepalive_timeout 1h;
@@ -226,14 +238,8 @@ server {
     {{`{{- if index . "control-plane-events" }}`}}
     {{- end }}
     # Events service to the control plane Deployment dedicated to it; ^~ wins over the regex below.
-    # No live events pod (none ready, or the Deployment removed while this conf is not reloaded):
-    # nginx's own 502, before any stream starts, falls back to the main control plane.
     location ^~ /armonik.api.grpc.v1.events.Events/ {
-        error_page 502 = @armonik_events_fallback;
         {{- dict "mtls" $mtls "upstream" "armonik_events" | include "armonik.ingress.grpcLocation" | nindent 8 }}
-    }
-    location @armonik_events_fallback {
-        {{- dict "mtls" $mtls "upstream" "armonik" | include "armonik.ingress.grpcLocation" | nindent 8 }}
     }
     {{- if not $eventsUrl }}
     {{`{{- end }}`}}

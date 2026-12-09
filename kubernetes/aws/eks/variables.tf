@@ -156,14 +156,23 @@ variable "vpc_cni_custom_networking" {
 }
 
 # Cluster autoscaler
+variable "cluster_autoscaler_enabled" {
+  description = "Deploy the cluster autoscaler, which resizes the node groups after the pending pods. False with another node autoscaler, such as Karpenter: both would react to the same pods. The other cluster_autoscaler_* variables are then ignored, and required otherwise"
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "cluster_autoscaler_image" {
   description = "Image name of the cluster autoscaler"
   type        = string
+  default     = null
 }
 
 variable "cluster_autoscaler_tag" {
   description = "Tag of the cluster autoscaler image"
   type        = string
+  default     = null
 }
 
 variable "cluster_autoscaler_expander" {
@@ -219,8 +228,9 @@ variable "cluster_autoscaler_scale_down_delay_after_add" {
 }
 
 variable "cluster_autoscaler_scale_down_delay_after_delete" {
-  description = "How long after node deletion that scale down evaluation resumes, defaults to scan-interval"
+  description = "How long after node deletion that scale down evaluation resumes, null for cluster_autoscaler_scan_interval"
   type        = string
+  default     = null
 }
 
 variable "cluster_autoscaler_scale_down_delay_after_failure" {
@@ -244,43 +254,58 @@ variable "cluster_autoscaler_skip_nodes_with_system_pods" {
 variable "cluster_autoscaler_version" {
   description = "Cluster autoscaler helm chart version"
   type        = string
+  default     = null
 }
 
 variable "cluster_autoscaler_repository" {
   description = "Path to cluster autoscaler helm chart repository"
   type        = string
+  default     = null
 }
 
 variable "cluster_autoscaler_namespace" {
   description = "Cluster autoscaler namespace"
   type        = string
+  default     = null
 }
 
 # Instance refresh
 
+variable "instance_refresh_enabled" {
+  description = "Deploy the AWS Node Termination Handler, a DaemonSet draining the self-managed nodes on a spot interruption. False with Karpenter, which drains its nodes on the same events from its interruption queue. The other instance_refresh_* variables are then ignored, and required otherwise"
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "instance_refresh_image" {
   description = "Instance refresh image name"
   type        = string
+  default     = null
 }
 
 variable "instance_refresh_tag" {
   description = "Instance refresh tag"
   type        = string
+  default     = null
 }
 
 variable "instance_refresh_version" {
   description = "Instance refresh helm chart version"
   type        = string
+  default     = null
 }
 
 variable "instance_refresh_repository" {
   description = "Path to instance refresh helm chart repository"
   type        = string
+  default     = null
 }
 
 variable "instance_refresh_namespace" {
   description = "Instance refresh namespace"
   type        = string
+  default     = null
 }
 # List of EKS managed node groups
 variable "eks_managed_node_groups" {

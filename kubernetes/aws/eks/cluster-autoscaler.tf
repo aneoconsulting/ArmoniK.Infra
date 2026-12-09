@@ -1,5 +1,6 @@
 # A component that automatically adjusts the size of a Kubernetes Cluster so that all pods have a place to run and there are no unneeded nodes
 resource "helm_release" "cluster_autoscaler" {
+  count      = var.cluster_autoscaler_enabled ? 1 : 0
   name       = "armonik"
   namespace  = var.cluster_autoscaler_namespace
   chart      = "cluster-autoscaler"
@@ -24,7 +25,7 @@ resource "helm_release" "cluster_autoscaler" {
     value = "cluster-autoscaler"
   }
   dynamic "set" {
-    for_each = local.pod_identity ? [] : [aws_iam_role.cluster_autoscaler.arn]
+    for_each = local.pod_identity ? [] : [aws_iam_role.cluster_autoscaler[0].arn]
     content {
       name  = "rbac.serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn"
       value = set.value
@@ -89,7 +90,7 @@ resource "helm_release" "cluster_autoscaler" {
   }
   set {
     name  = "extraArgs.scale-down-delay-after-delete"
-    value = var.cluster_autoscaler_scale_down_delay_after_delete
+    value = coalesce(var.cluster_autoscaler_scale_down_delay_after_delete, var.cluster_autoscaler_scan_interval)
   }
   set {
     name  = "extraArgs.scale-down-delay-after-failure"
@@ -149,12 +150,14 @@ resource "helm_release" "cluster_autoscaler" {
 
 # Cluster Autoscaler's own role, allowed to resize only the ASGs tagged as owned by this cluster.
 resource "aws_iam_role" "cluster_autoscaler" {
+  count              = var.cluster_autoscaler_enabled ? 1 : 0
   name               = "${var.name}-cluster-autoscaler"
   assume_role_policy = data.aws_iam_policy_document.workload_trust["cluster_autoscaler"].json
   tags               = local.tags
 }
 
 data "aws_iam_policy_document" "cluster_autoscaler" {
+  count = var.cluster_autoscaler_enabled ? 1 : 0
   statement {
     actions = [
       "autoscaling:DescribeAutoScalingGroups",
@@ -185,17 +188,34 @@ data "aws_iam_policy_document" "cluster_autoscaler" {
 }
 
 resource "aws_iam_role_policy" "cluster_autoscaler" {
+  count  = var.cluster_autoscaler_enabled ? 1 : 0
   name   = "cluster-autoscaler"
-  role   = aws_iam_role.cluster_autoscaler.id
-  policy = data.aws_iam_policy_document.cluster_autoscaler.json
+  role   = aws_iam_role.cluster_autoscaler[0].id
+  policy = data.aws_iam_policy_document.cluster_autoscaler[0].json
 }
 
 resource "aws_eks_pod_identity_association" "cluster_autoscaler" {
-  count           = local.pod_identity ? 1 : 0
+  count           = var.cluster_autoscaler_enabled && local.pod_identity ? 1 : 0
   region          = var.region
   cluster_name    = module.eks.cluster_name
   namespace       = var.cluster_autoscaler_namespace
   service_account = "cluster-autoscaler"
-  role_arn        = aws_iam_role.cluster_autoscaler.arn
+  role_arn        = aws_iam_role.cluster_autoscaler[0].arn
   tags            = local.tags
+}
+
+# cluster_autoscaler_enabled: the resources of existing deployments keep their state at index 0
+moved {
+  from = helm_release.cluster_autoscaler
+  to   = helm_release.cluster_autoscaler[0]
+}
+
+moved {
+  from = aws_iam_role.cluster_autoscaler
+  to   = aws_iam_role.cluster_autoscaler[0]
+}
+
+moved {
+  from = aws_iam_role_policy.cluster_autoscaler
+  to   = aws_iam_role_policy.cluster_autoscaler[0]
 }

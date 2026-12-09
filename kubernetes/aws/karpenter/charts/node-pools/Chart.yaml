@@ -1,0 +1,5 @@
+apiVersion: v2
+name: karpenter-node-pools
+description: The EC2NodeClass and NodePools of the karpenter module, built by Terraform and applied as they are.
+type: application
+version: 0.1.0

@@ -21,6 +21,10 @@
 #                       instead of binds of their own, so that they are one mount (default true)
 #   AGENT_CHUNK         Submitter__PreferredMessageSize of the agents only, in bytes: size of the chunks in which they
 #                       write their outputs to the object storage (Core default 2 MiB)
+#   AGENT_GC            workstation: the agents use the workstation garbage collector of .NET instead of the server one,
+#                       which runs one collection thread per CPU of the node, on the cores of the workers too
+#   AGENT_GC_HEAPS      number of heaps (and collection threads) of the server garbage collector of each agent, not bound
+#                       to CPUs (default: one per CPU of the node)
 #   NUM_COMPUTE_FIRST   agents on the first node (default 20), NUM_COMPUTE_OTHERS on the others (default 80)
 #   WORKER_IMAGE, WORKER_CMD   worker of the agents (default HtcMock); WORKER_IMAGE=native runs WORKER_CMD on the
 #                              host after sourcing WORKER_ENV
@@ -85,6 +89,8 @@ EOF
 AGENT_EXTRA_ENV=$LOGS_DIR/agent-extra.env
 cp $EXTRA_ENV $AGENT_EXTRA_ENV
 [ -n "${AGENT_CHUNK:-}" ] && echo "Submitter__PreferredMessageSize=$AGENT_CHUNK" >> $AGENT_EXTRA_ENV
+[ "${AGENT_GC:-}" = workstation ] && echo "DOTNET_gcServer=0" >> $AGENT_EXTRA_ENV
+[ -n "${AGENT_GC_HEAPS:-}" ] && printf "DOTNET_GCHeapCount=%x\nDOTNET_GCNoAffinitize=1\n" $AGENT_GC_HEAPS >> $AGENT_EXTRA_ENV
 
 # keep the ActiveMQ log and free the RAM used by the data when the job ends
 cleanup() {

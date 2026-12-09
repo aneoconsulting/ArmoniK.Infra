@@ -11,7 +11,7 @@ output "node_pools" {
       }] : []
     }
   }
-  depends_on = [kubectl_manifest.node_pools]
+  depends_on = [helm_release.node_pools]
 }
 
 output "node_iam_role_name" {

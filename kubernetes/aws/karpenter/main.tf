@@ -1,6 +1,5 @@
 locals {
-  tags          = merge(var.tags, { module = "karpenter" })
-  discovery_tag = coalesce(var.discovery_tag, var.cluster_name)
+  tags = merge(var.tags, { module = "karpenter" })
 }
 
 # Controller role, node role with its access entry, and the SQS queue that EventBridge feeds with the spot
@@ -47,101 +46,22 @@ resource "helm_release" "karpenter" {
   repository = var.chart_repository
   chart      = "karpenter"
   version    = var.chart_version
-  values = concat([yamlencode({
-    settings = {
-      clusterName       = var.cluster_name
-      interruptionQueue = module.karpenter.queue_name
-    }
-    serviceAccount = { name = aws_eks_pod_identity_association.karpenter.service_account }
-    controller = {
-      image = { repository = "${var.image_registry}/karpenter/controller" }
-    }
-    nodeSelector = merge({ "kubernetes.io/os" = "linux" }, var.controller_node_selector)
-  })], var.controller_values)
-  wait = true
+  values     = concat([yamlencode(local.karpenter_values)], var.karpenter_values)
+  wait       = true
+  timeout    = var.timeout
 }
 
-# The EC2NodeClass and the NodePools, whose CRDs come with the karpenter release: kubectl_manifest, as
-# kubernetes_manifest reads the CRD at plan time, before the release exists.
-# wait: a destroy waits for the deletion to end. Karpenter terminates the nodes of a deleted NodePool, and the
-# EC2NodeClass keeps its finalizer until they are gone; the controller release, and its policy, go only afterwards.
-resource "kubectl_manifest" "node_class" {
-  yaml_body = yamlencode({
-    apiVersion = "karpenter.k8s.aws/v1"
-    kind       = "EC2NodeClass"
-    metadata   = { name = "default" }
-    spec = merge({
-      role             = module.karpenter.node_iam_role_name
-      amiSelectorTerms = [{ alias = var.node_class.ami_alias }]
-      subnetSelectorTerms = [{
-        tags = { "karpenter.sh/discovery" = local.discovery_tag }
-      }]
-      # The security groups tagged as the subnets when security_group_ids is empty
-      securityGroupSelectorTerms = concat(
-        [for id in var.security_group_ids : { id = id }],
-        length(var.security_group_ids) > 0 ? [] : [{ tags = { "karpenter.sh/discovery" = local.discovery_tag } }],
-      )
-      # Hop limit 1: pods get their AWS credentials from Pod Identity, never from the IMDS of the node
-      metadataOptions = {
-        httpEndpoint            = "enabled"
-        httpTokens              = "required"
-        httpPutResponseHopLimit = 1
-      }
-      blockDeviceMappings = [{
-        deviceName = "/dev/xvda"
-        ebs = {
-          volumeSize          = var.node_class.volume_size
-          volumeType          = "gp3"
-          encrypted           = true
-          deleteOnTermination = true
-        }
-      }]
-    }, { for k, v in { userData = var.node_class.user_data } : k => v if v != "" })
-  })
-  wait = true
+# The EC2NodeClass and the NodePools, whose CRDs come with the karpenter release. Destroyed before the controller: the
+# uninstall waits until every object is gone, so until Karpenter has terminated the nodes of the NodePools and lifted
+# the finalizer of the EC2NodeClass. On a timeout Helm purges the release all the same, and a second destroy would
+# remove the controller with nodes left: timeout must cover the termination of the nodes.
+resource "helm_release" "node_pools" {
+  name      = "karpenter-node-pools"
+  namespace = var.namespace
+  chart     = "${path.module}/charts/node-pools"
+  values    = [yamlencode(local.node_pools_values)]
+  wait      = true
+  timeout   = var.timeout
 
   depends_on = [helm_release.karpenter]
-}
-
-resource "kubectl_manifest" "node_pools" {
-  for_each = var.node_pools
-  yaml_body = yamlencode({
-    apiVersion = "karpenter.sh/v1"
-    kind       = "NodePool"
-    metadata   = { name = each.key }
-    spec = {
-      template = {
-        metadata = { labels = { (var.pool_label) = each.key } }
-        spec = {
-          nodeClassRef = {
-            group = "karpenter.k8s.aws"
-            kind  = "EC2NodeClass"
-            name  = kubectl_manifest.node_class.name
-          }
-          taints = each.value.taint ? [{
-            key    = var.pool_label
-            value  = each.key
-            effect = "NoSchedule"
-          }] : []
-          startupTaints = [for t in var.startup_taints : { for k, v in t : k => v if v != null }]
-          # Gt only: the minimums are exclusive bounds
-          requirements = concat([
-            { key = "karpenter.sh/capacity-type", operator = "In", values = each.value.capacity_types },
-            { key = "kubernetes.io/arch", operator = "In", values = each.value.architectures },
-            { key = "karpenter.k8s.aws/instance-category", operator = "In", values = each.value.instance_categories },
-            { key = "karpenter.k8s.aws/instance-generation", operator = "Gt", values = [tostring(each.value.min_generation - 1)] },
-            { key = "karpenter.k8s.aws/instance-cpu", operator = "Gt", values = [tostring(each.value.min_cpu - 1)] },
-            ], each.value.zones == null ? [] : [
-            { key = "topology.kubernetes.io/zone", operator = "In", values = each.value.zones },
-          ])
-        }
-      }
-      limits = each.value.limits
-      disruption = {
-        consolidationPolicy = each.value.consolidation_policy
-        consolidateAfter    = each.value.consolidate_after
-      }
-    }
-  })
-  wait = true
 }

@@ -90,7 +90,7 @@ resource "helm_release" "cluster_autoscaler" {
   }
   set {
     name  = "extraArgs.scale-down-delay-after-delete"
-    value = var.cluster_autoscaler_scale_down_delay_after_delete
+    value = coalesce(var.cluster_autoscaler_scale_down_delay_after_delete, var.cluster_autoscaler_scan_interval)
   }
   set {
     name  = "extraArgs.scale-down-delay-after-failure"

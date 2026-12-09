@@ -228,10 +228,9 @@ variable "cluster_autoscaler_scale_down_delay_after_add" {
 }
 
 variable "cluster_autoscaler_scale_down_delay_after_delete" {
-  description = "How long after node deletion that scale down evaluation resumes, defaults to scan-interval"
+  description = "How long after node deletion that scale down evaluation resumes, null for cluster_autoscaler_scan_interval"
   type        = string
-  # The scan interval of the cluster-autoscaler, as its own default; only read when the cluster-autoscaler is enabled
-  default = "10s"
+  default     = null
 }
 
 variable "cluster_autoscaler_scale_down_delay_after_failure" {

@@ -189,6 +189,9 @@ jobs:
             channel="prerelease"
             version=$SNAPSHOT_VERSION
           fi
+          # SemVer forbids leading zeros in numeric identifiers: a short sha
+          # such as 09108306 would make `helm package` fail.
+          version=${version/.sha./.sha-}
 
           registry=true
           case " $PUSH_CHANNELS " in

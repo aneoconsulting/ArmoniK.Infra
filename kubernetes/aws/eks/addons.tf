@@ -9,7 +9,7 @@ locals {
   pod_identity = var.pod_identity
 
   # Service accounts of each workload role, trusted through both IRSA and EKS Pod Identity.
-  workload_roles = {
+  workload_roles = { for name, role in {
     ebs_csi_driver = {
       namespace        = "kube-system"
       service_accounts = ["ebs-csi-controller-sa", "ebs-csi-node-sa"]
@@ -22,7 +22,7 @@ locals {
       namespace        = var.cluster_autoscaler_namespace
       service_accounts = ["cluster-autoscaler"]
     }
-  }
+  } : name => role if name != "cluster_autoscaler" || var.cluster_autoscaler_enabled }
 
   # Drops null settings, nested resources fields included, so the add-on keeps its own defaults for them.
   ebs_csi_controller = { for k, v in {
@@ -133,6 +133,20 @@ resource "null_resource" "inputs_guard" {
     precondition {
       condition     = !local.ebs_kms_key_enabled || can(coalesce(var.ebs_kms_key_id))
       error_message = "ebs_kms_key_enabled = true requires ebs_kms_key_id."
+    }
+    precondition {
+      condition = !var.cluster_autoscaler_enabled || alltrue([for v in [
+        var.cluster_autoscaler_image, var.cluster_autoscaler_tag, var.cluster_autoscaler_version,
+        var.cluster_autoscaler_repository, var.cluster_autoscaler_namespace,
+      ] : v != null])
+      error_message = "cluster_autoscaler_enabled requires cluster_autoscaler_image, _tag, _version, _repository and _namespace."
+    }
+    precondition {
+      condition = !var.instance_refresh_enabled || alltrue([for v in [
+        var.instance_refresh_image, var.instance_refresh_tag, var.instance_refresh_version,
+        var.instance_refresh_repository, var.instance_refresh_namespace,
+      ] : v != null])
+      error_message = "instance_refresh_enabled requires instance_refresh_image, _tag, _version, _repository and _namespace."
     }
   }
 }

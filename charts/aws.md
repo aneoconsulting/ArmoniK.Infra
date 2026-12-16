@@ -9,7 +9,7 @@ instead of in-cluster stores:
 | Objects | S3 | Redis (valkey) | `dependencies.s3` |
 | Queues | SQS | ActiveMQ | `dependencies.sqs` |
 | Logs | CloudWatch Logs | Seq | `dependencies.fluent-bit.config.outputs` |
-| AWS credentials | IAM roles for service accounts (or EKS Pod Identity) | static keys | `*.serviceAccount.annotations` |
+| AWS credentials | EKS Pod Identity | static keys | none: associations on the AWS side |
 
 Grafana and the Prometheus stack stay in the cluster; KEDA scales the partitions from the control-plane
 metrics-exporter, so neither sits on the scaling path.
@@ -19,8 +19,7 @@ The table storage needs an ArmoniK Core release that ships the PostgreSQL adapte
 
 ## Prerequisites
 
-- An EKS cluster, Kubernetes 1.29 or later, with an IAM OIDC provider (for IRSA) or the EKS Pod
-  Identity agent.
+- An EKS cluster, Kubernetes 1.29 or later, with the `eks-pod-identity-agent` add-on.
 - The AWS resources below, created by the Terraform modules of this repository or by your own
   tooling: the charts create none of them.
 - The operators release (`charts/armonik-operators`), installed first.
@@ -31,8 +30,9 @@ The table storage needs an ArmoniK Core release that ships the PostgreSQL adapte
 | --- | --- |
 | Aurora PostgreSQL cluster (or an RDS PostgreSQL instance) | Reachable from the nodes on 5432, TLS on. Note the writer endpoint and the database name. |
 | S3 bucket | One per ArmoniK deployment. |
-| IAM role `armonik-core` | Assumed by the control-plane and compute-plane ServiceAccounts. |
-| IAM role `armonik-fluent-bit` | Assumed by the fluent-bit ServiceAccount. |
+| IAM role `armonik-core` | Bound to the control-plane and compute-plane ServiceAccounts. |
+| IAM role `armonik-fluent-bit` | Bound to the fluent-bit ServiceAccount. |
+| Pod Identity associations | One per ServiceAccount, see [Pod Identity](#pod-identity). |
 | KMS key (optional) | For SQS server-side encryption, through `dependencies.sqs.kmsKeyId`. |
 
 SQS queues are not pre-created: Core creates them under `dependencies.sqs.prefix`, hence
@@ -95,10 +95,55 @@ With a KMS key, add `kms:GenerateDataKey` and `kms:Decrypt` on it.
 }
 ```
 
-With IRSA, each role trusts the cluster's OIDC provider for its ServiceAccount: the umbrella names
-them `<release>-control-plane`, `<release>-compute-plane` and `<release>-fluent-bit`. With EKS Pod Identity,
-delete the `eks.amazonaws.com/role-arn` annotations from the values and create one Pod Identity
-association per ServiceAccount instead.
+## Pod Identity
+
+The charts set no role: the EKS Pod Identity agent hands each pod the credentials of the role
+associated with its ServiceAccount, which the AWS SDKs of Core and fluent-bit (5.2 or later) pick up
+on their own. Both roles trust the Pod Identity service:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Service": "pods.eks.amazonaws.com" },
+      "Action": ["sts:AssumeRole", "sts:TagSession"]
+    }
+  ]
+}
+```
+
+An association names a namespace and a ServiceAccount. Those names derive from the release name:
+
+| ServiceAccount | Role |
+| --- | --- |
+| `<release>-control-plane` | `armonik-core` |
+| `<release>-compute-plane` | `armonik-core` |
+| `<release>-fluent-bit` | `armonik-fluent-bit` |
+
+A compute plane installed as its own release (`charts/armonik-compute-plane`) uses the ServiceAccount
+of the umbrella's compute plane by default; one that creates its own needs its own association.
+
+```sh
+aws eks create-pod-identity-association --cluster-name <cluster> --namespace armonik \
+  --service-account armonik-control-plane --role-arn arn:aws:iam::111122223333:role/armonik-core
+```
+
+or, in Terraform:
+
+```hcl
+resource "aws_eks_pod_identity_association" "armonik_control_plane" {
+  cluster_name    = var.cluster_name
+  namespace       = "armonik"
+  service_account = "armonik-control-plane"
+  role_arn        = aws_iam_role.armonik_core.arn
+}
+```
+
+and likewise for `armonik-compute-plane` and `armonik-fluent-bit` with a release named `armonik`. A pod
+picks its credentials up at start, so create the associations before the install, or restart the pods
+afterwards.
 
 ## Secrets
 
@@ -142,7 +187,7 @@ global:
 ```
 
 `my-values.yaml` overrides every value marked `yours` in `values-aws.yaml`: the operators' namespace and
-Prometheus URL (the `armonik-operators` NOTES print it), the role ARNs, the database endpoint, the bucket,
+Prometheus URL (the `armonik-operators` NOTES print it), the database endpoint, the bucket,
 the region (also in the fluent-bit output) and the queue prefix. `values-aws.yaml` disables Seq; the
 umbrella refuses to render with Seq disabled while a fluent-bit output still ships to it.
 

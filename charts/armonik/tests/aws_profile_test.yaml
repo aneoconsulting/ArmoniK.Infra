@@ -8,6 +8,8 @@ templates:
   - services/seq-ingestion.yaml
   - charts/dependencies/charts/fluent-bit/templates/configmap.yaml
   - charts/compute-plane/templates/serviceaccount.yaml
+  - charts/control-plane/templates/serviceaccount.yaml
+  - charts/dependencies/charts/fluent-bit/templates/serviceaccount.yaml
 tests:
   - it: wires Core to Aurora/RDS PostgreSQL, S3 and SQS
     template: secrets/conf-secrets.yaml
@@ -57,9 +59,31 @@ tests:
           path: data["fluent-bit.conf"]
           pattern: 'seq-ingestion'
 
-  - it: gives the compute plane its IAM role
+  # Pod Identity associations name these ServiceAccounts (charts/aws.md): their names are part of the
+  # profile's contract, and no role is set on them.
+  - it: names the control-plane ServiceAccount after the release, with no role annotation
+    template: charts/control-plane/templates/serviceaccount.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: t-control-plane
+      - notExists:
+          path: metadata.annotations["eks.amazonaws.com/role-arn"]
+
+  - it: names the compute-plane ServiceAccount after the release, with no role annotation
     template: charts/compute-plane/templates/serviceaccount.yaml
     asserts:
       - equal:
+          path: metadata.name
+          value: t-compute-plane
+      - notExists:
           path: metadata.annotations["eks.amazonaws.com/role-arn"]
-          value: arn:aws:iam::111122223333:role/armonik-core
+
+  - it: names the fluent-bit ServiceAccount after the release, with no role annotation
+    template: charts/dependencies/charts/fluent-bit/templates/serviceaccount.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: t-fluent-bit
+      - notExists:
+          path: metadata.annotations["eks.amazonaws.com/role-arn"]

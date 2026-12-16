@@ -1,12 +1,12 @@
 # AWS managed-services profile, layered on values.yaml: Aurora or RDS PostgreSQL for the tables,
-# S3 for the objects, SQS for the queues, CloudWatch Logs for the logs, and IAM roles for service
-# accounts instead of static keys. Every in-cluster store it replaces is disabled.
+# S3 for the objects, SQS for the queues, CloudWatch Logs for the logs, and EKS Pod Identity instead
+# of static keys. Every in-cluster store it replaces is disabled.
 #
 #   helm install armonik <chart> -f values-aws.yaml -f my-values.yaml
 #
 # The operators come from their own release (charts/armonik-operators), installed first. The AWS
-# resources themselves (bucket, Aurora cluster, IAM roles) are not created here; charts/aws.md lists
-# them with the IAM policy each role needs. Every value marked "yours" must be replaced.
+# resources themselves (bucket, Aurora cluster, IAM roles, Pod Identity associations) are not created
+# here; charts/aws.md lists them. Every value marked "yours" must be replaced.
 global:
   armonik:
     # kube-prometheus-stack lives in the operators release: its URL is stated, as the
@@ -38,17 +38,9 @@ global:
         available: true
         namespace: armonik-operators  # yours
 
-# The control plane and the compute agents read and write S3 and SQS. The role needs the S3, SQS
-# and KMS (when a key is set) permissions listed in charts/aws.md. With EKS Pod Identity, drop the
-# annotation and associate the role with the ServiceAccount instead.
-control-plane:
-  serviceAccount:
-    annotations:
-      eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/armonik-core  # yours
-compute-plane:
-  serviceAccount:
-    annotations:
-      eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/armonik-core  # yours
+# No IAM role is set here: EKS Pod Identity binds one to each ServiceAccount from the AWS side, by its
+# release-derived name (<release>-control-plane, <release>-compute-plane, <release>-fluent-bit; see
+# charts/aws.md).
 
 dependencies:
   # == Replaced stores ==
@@ -84,7 +76,7 @@ dependencies:
     enabled: true
     region: eu-west-3  # yours
     bucketName: armonik-objects  # yours
-    # credentials.secret stays empty: the pods use their IAM role.
+    # credentials.secret stays empty: the pods use their Pod Identity role.
 
   # == SQS ==
   sqs:
@@ -95,11 +87,7 @@ dependencies:
 
   # == CloudWatch Logs ==
   fluent-bit:
-    # fluent-bit's own role needs logs:CreateLogGroup, CreateLogStream, PutLogEvents and
-    # DescribeLogStreams (charts/aws.md).
-    serviceAccount:
-      annotations:
-        eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/armonik-fluent-bit  # yours
+    # Its own role, through Pod Identity, writes the log group (charts/aws.md).
     config:
       # Replaces the Seq output of values.yaml; one log group per release. region is yours.
       outputs: |

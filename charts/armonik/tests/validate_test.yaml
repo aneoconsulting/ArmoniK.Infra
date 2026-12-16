@@ -76,3 +76,25 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+  - it: fails when fluent-bit still ships to Seq with seq disabled
+    set:
+      dependencies:
+        seq:
+          enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "ships to Seq, but dependencies.seq.enabled=false"
+  - it: renders seq disabled once fluent-bit ships elsewhere
+    set:
+      dependencies:
+        seq:
+          enabled: false
+        fluent-bit:
+          config:
+            outputs: |
+              [OUTPUT]
+                  Name  stdout
+                  Match *
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -127,6 +127,7 @@ ok umbrella-no-control-plane armonik -f charts/armonik/ci/minimal-values.yaml --
 ok compute-patches        armonik-compute-plane -f charts/armonik-compute-plane/ci/patch-values.yaml
 ok control-patches        armonik-control-plane -f charts/armonik-control-plane/ci/patch-values.yaml
 ok umbrella-external-store armonik -f charts/armonik/ci/external-store-values.yaml
+ok umbrella-aws          armonik               -f charts/armonik/values-aws.yaml
 ok ingress-external-store armonik-ingress -f charts/armonik-ingress/ci/default-values.yaml \
   --set urlsSecretName=armonik/urls --set urlsSecretStoreName=vault-backend \
   --set urlsSecretStoreKind=ClusterSecretStore --set urlsSecretVersion=7

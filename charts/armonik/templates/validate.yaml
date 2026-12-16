@@ -41,3 +41,14 @@
 {{- if and $postgresqlEnabled (not $ops.postgresqlOperator.available) -}}
   {{- fail "dependencies.postgresql.enabled=true requires global.armonik.operators.postgresqlOperator.available=true: the Cluster CR needs the CloudNativePG CRDs." -}}
 {{- end -}}
+
+{{- /* The default fluent-bit output ships to the umbrella's Seq ingestion Service, which only exists
+       with seq: without it, logs go nowhere and nothing fails. */ -}}
+{{- $fluentBitEnabled := list .Values "dependencies" "fluent-bit" "enabled" | include "armonik.utils.index" | empty | not -}}
+{{- $seqEnabled := list .Values "dependencies" "seq" "enabled" | include "armonik.utils.index" | empty | not -}}
+{{- if and $fluentBitEnabled (not $seqEnabled) -}}
+  {{- $outputs := list .Values "dependencies" "fluent-bit" "config" "outputs" | include "armonik.utils.index" -}}
+  {{- if contains "armonik.seq.ingestionService" $outputs -}}
+    {{- fail `dependencies.fluent-bit.config.outputs ships to Seq, but dependencies.seq.enabled=false: replace the outputs (values-aws.yaml sends them to CloudWatch Logs), or disable fluent-bit.` -}}
+  {{- end -}}
+{{- end -}}

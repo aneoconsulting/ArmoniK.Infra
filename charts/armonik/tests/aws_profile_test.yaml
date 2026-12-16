@@ -1,0 +1,65 @@
+suite: AWS managed-services profile (values-aws.yaml)
+release:
+  name: t
+values:
+  - ../values-aws.yaml
+templates:
+  - secrets/conf-secrets.yaml
+  - services/seq-ingestion.yaml
+  - charts/dependencies/charts/fluent-bit/templates/configmap.yaml
+  - charts/compute-plane/templates/serviceaccount.yaml
+tests:
+  - it: wires Core to Aurora/RDS PostgreSQL, S3 and SQS
+    template: secrets/conf-secrets.yaml
+    documentSelector:
+      path: metadata.name
+      value: t-conf-core
+    asserts:
+      - isKind:
+          of: ExternalSecret
+      - equal:
+          path: spec.target.template.data.Components__TableStorage
+          value: ArmoniK.Adapters.PostgreSQL.TableStorage
+      - equal:
+          path: spec.target.template.data.Components__ObjectStorageAdaptorSettings__ClassName
+          value: ArmoniK.Core.Adapters.S3.ObjectBuilder
+      - equal:
+          path: spec.target.template.data.Components__QueueAdaptorSettings__ClassName
+          value: ArmoniK.Core.Adapters.SQS.QueueBuilder
+      # The pods' IAM role, never static keys.
+      - notExists:
+          path: spec.target.template.data.S3__Login
+      - contains:
+          path: spec.data
+          content:
+            secretKey: PostgreSQL__Password
+            remoteRef:
+              key: armonik-postgresql
+              property: password
+          any: true
+
+  - it: renders no Seq ingestion Service
+    template: services/seq-ingestion.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: ships the logs to one CloudWatch log group per release
+    template: charts/dependencies/charts/fluent-bit/templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["fluent-bit.conf"]
+          pattern: 'Name +cloudwatch_logs'
+      - matchRegex:
+          path: data["fluent-bit.conf"]
+          pattern: 'log_group_name +/armonik/t\n'
+      - notMatchRegex:
+          path: data["fluent-bit.conf"]
+          pattern: 'seq-ingestion'
+
+  - it: gives the compute plane its IAM role
+    template: charts/compute-plane/templates/serviceaccount.yaml
+    asserts:
+      - equal:
+          path: metadata.annotations["eks.amazonaws.com/role-arn"]
+          value: arn:aws:iam::111122223333:role/armonik-core

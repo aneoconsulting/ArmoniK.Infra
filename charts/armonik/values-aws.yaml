@@ -1,0 +1,113 @@
+# AWS managed-services profile, layered on values.yaml: Aurora or RDS PostgreSQL for the tables,
+# S3 for the objects, SQS for the queues, CloudWatch Logs for the logs, and IAM roles for service
+# accounts instead of static keys. Every in-cluster store it replaces is disabled.
+#
+#   helm install armonik <chart> -f values-aws.yaml -f my-values.yaml
+#
+# The operators come from their own release (charts/armonik-operators), installed first. The AWS
+# resources themselves (bucket, Aurora cluster, IAM roles) are not created here; charts/aws.md lists
+# them with the IAM policy each role needs. Every value marked "yours" must be replaced.
+global:
+  armonik:
+    # kube-prometheus-stack lives in the operators release: its URL is stated, as the
+    # armonik-operators NOTES print it.
+    monitoring:
+      prometheusUrl: http://armonik-operators-kube-pro-prometheus.armonik-operators.svc:9090  # yours: from the operators NOTES
+    operators:
+      externalSecrets:
+        deploy: false
+        available: true
+        namespace: armonik-operators  # yours
+      keda:
+        deploy: false
+        available: true
+        namespace: armonik-operators  # yours
+      certManager:
+        deploy: false
+        available: true
+        namespace: armonik-operators  # yours
+      # No in-cluster database in this profile.
+      mongodbOperator:
+        deploy: false
+        available: false
+      postgresqlOperator:
+        deploy: false
+        available: false
+      prometheusOperator:
+        deploy: false
+        available: true
+        namespace: armonik-operators  # yours
+
+# The control plane and the compute agents read and write S3 and SQS. The role needs the S3, SQS
+# and KMS (when a key is set) permissions listed in charts/aws.md. With EKS Pod Identity, drop the
+# annotation and associate the role with the ServiceAccount instead.
+control-plane:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/armonik-core  # yours
+compute-plane:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/armonik-core  # yours
+
+dependencies:
+  # == Replaced stores ==
+  mongodb:
+    enabled: false
+  mongodb-exporter:
+    enabled: false
+  redis:
+    enabled: false
+  activemq:
+    enabled: false
+  seq:
+    enabled: false
+
+  # == Aurora or RDS PostgreSQL ==
+  externalPostgresql:
+    enabled: true
+    host: armonik.cluster-abcdefghijkl.eu-west-3.rds.amazonaws.com  # yours: the writer endpoint
+    database: armonik  # yours
+    credentials:
+      # A Secret holding `username` and `password`, the keys of the secret RDS manages in Secrets
+      # Manager (ManageMasterUserPassword). To read that one directly, set storeName (and storeKind:
+      # ClusterSecretStore) to an External Secrets store of the Secrets Manager provider, and secret
+      # to its name or ARN.
+      secret: armonik-postgresql  # yours
+    # The region's RDS CA bundle (https://truststore.pki.rds.amazonaws.com/<region>/<region>-bundle.pem)
+    # under `ca.crt`.
+    ca:
+      secret: armonik-postgresql-ca  # yours
+
+  # == S3 ==
+  s3:
+    enabled: true
+    region: eu-west-3  # yours
+    bucketName: armonik-objects  # yours
+    # credentials.secret stays empty: the pods use their IAM role.
+
+  # == SQS ==
+  sqs:
+    enabled: true
+    region: eu-west-3  # yours
+    prefix: armonik-  # yours
+    # kmsKeyId: alias/armonik
+
+  # == CloudWatch Logs ==
+  fluent-bit:
+    # fluent-bit's own role needs logs:CreateLogGroup, CreateLogStream, PutLogEvents and
+    # DescribeLogStreams (charts/aws.md).
+    serviceAccount:
+      annotations:
+        eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/armonik-fluent-bit  # yours
+    config:
+      # Replaces the Seq output of values.yaml; one log group per release. region is yours.
+      outputs: |
+        [OUTPUT]
+            Name                cloudwatch_logs
+            Match               kube.*
+            region              eu-west-3
+            log_group_name      /armonik/{{ .Release.Name }}
+            log_stream_prefix   fluent-bit-
+            auto_create_group   On
+            log_retention_days  30

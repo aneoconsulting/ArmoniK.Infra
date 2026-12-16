@@ -522,3 +522,4 @@ Full details: [`cert-manager-issuer.md`](cert-manager-issuer.md).
 - [`upgrade.md`](upgrade.md): manual steps an operator bump needs, CRDs first
 - [`network-policies.md`](network-policies.md) — NetworkPolicy for standalone releases
 - [`airgap.md`](airgap.md) — packaging and offline installation
+- [`aws.md`](aws.md): AWS managed-services profile (Aurora or RDS, S3, SQS, CloudWatch Logs)

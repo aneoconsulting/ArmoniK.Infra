@@ -1,0 +1,115 @@
+suite: umbrella wiring of a legacy Core (global.armonik.coreAuthorization legacy)
+release:
+  name: t
+# sso needs Kubernetes 1.29 (native sidecar); helm-unittest defaults to 1.20.
+capabilities:
+  majorVersion: 1
+  minorVersion: 31
+templates:
+  - secrets/conf-secrets.yaml
+  - validate.yaml
+  - NOTES.txt
+  - charts/control-plane/templates/deployments/control-plane.yaml
+values:
+  - ../ci/legacy-values.yaml
+tests:
+  - it: accepts the legacy fixture, SSO without the Proxy method included
+    template: validate.yaml
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: passes the four Authenticator header names to the control plane, and no Identity header
+    template: secrets/conf-secrets.yaml
+    documentSelector:
+      path: metadata.name
+      value: t-conf-control
+    asserts:
+      - equal:
+          path: stringData.Authenticator__CNHeader
+          value: X-Certificate-Client-CN
+      - equal:
+          path: stringData.Authenticator__FingerprintHeader
+          value: X-Certificate-Client-Fingerprint
+      - equal:
+          path: stringData.Authenticator__ImpersonationUsernameHeader
+          value: X-Impersonate-Username
+      - equal:
+          path: stringData.Authenticator__ImpersonationIdHeader
+          value: X-Impersonate-Id
+      - notExists:
+          path: stringData.Identity__CertificateHeader
+      - notExists:
+          path: stringData.Identity__UserHeader
+
+  # nginx writes the renamed header: Core must read that one.
+  - it: follows a renamed header in ingress.identityHeaders
+    template: secrets/conf-secrets.yaml
+    documentSelector:
+      path: metadata.name
+      value: t-conf-control
+    set:
+      ingress.identityHeaders.commonName: X-User-Cn
+    asserts:
+      - equal:
+          path: stringData.Authenticator__CNHeader
+          value: X-User-Cn
+
+  - it: quiets the Authenticator at the Information level
+    template: secrets/conf-secrets.yaml
+    documentSelector:
+      path: metadata.name
+      value: t-conf-log
+    asserts:
+      - equal:
+          path: stringData["Serilog__MinimumLevel__Override__ArmoniK.Core.Common.Auth.Authentication.Authenticator"]
+          value: Warning
+
+  - it: does not quiet it with grants
+    template: secrets/conf-secrets.yaml
+    documentSelector:
+      path: metadata.name
+      value: t-conf-log
+    values:
+      - ../ci/authz-values.yaml
+    set:
+      global.armonik.coreAuthorization: grants
+      control-plane.rbac: null
+      ingress.mtls.trustedCommonNames: null
+    asserts:
+      - notExists:
+          path: stringData["Serilog__MinimumLevel__Override__ArmoniK.Core.Common.Auth.Authentication.Authenticator"]
+
+  - it: tells to pin a Core version before the grants authorization
+    template: NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: 'global.armonik.versions.core must name such a Core\s+version'
+      - matchRegexRaw:
+          pattern: '--set global.armonik.coreAuthorization=legacy \\\n\s+--set global.armonik.versions.core=0.41.4 \\'
+
+  - it: prints the users and certificates recipe while none is declared
+    template: NOTES.txt
+    set:
+      control-plane.rbac.userCertificates: null
+      control-plane.rbac.users: null
+    asserts:
+      - matchRegexRaw:
+          pattern: 'Authentication in ArmoniK is enabled, default roles "Submitter" and "Monitoring" were created'
+      - notMatchRegexRaw:
+          pattern: 'Authorization in ArmoniK is enabled'
+
+  - it: refuses the SSO CN entry of a user without the sso fingerprint
+    template: validate.yaml
+    set:
+      control-plane.rbac.userCertificates.sso-alice.fingerprint: null
+    asserts:
+      - failedTemplate:
+          errorPattern: 'control-plane.rbac.userCertificates.sso-alice.fingerprint must be "sso"'
+
+  - it: refuses the values of the grants authorization
+    template: charts/control-plane/templates/deployments/control-plane.yaml
+    set:
+      control-plane.authorization.authentication: Xfcc
+    asserts:
+      - failedTemplate:
+          errorPattern: 'authorization.authentication: these values configure the grants authorization of ArmoniK Core'

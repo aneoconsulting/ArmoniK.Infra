@@ -1,0 +1,220 @@
+suite: sso of a legacy Core (CN identity)
+# sso needs Kubernetes 1.29 (native sidecar); helm-unittest defaults to 1.20.
+capabilities:
+  majorVersion: 1
+  minorVersion: 31
+templates:
+  - armonik-nginx-conf.yaml
+  - validate.yaml
+values:
+  - ../ci/sso-values.yaml
+set:
+  global.armonik.coreAuthorization: legacy
+tests:
+  - it: accepts the user-mode fixture
+    template: validate.yaml
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: accepts the group-mode fixture
+    template: validate.yaml
+    values:
+      - ../ci/sso-legacy-group-values.yaml
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: sets the gRPC-web identity from the session, clears impersonation and the grants headers
+    template: armonik-nginx-conf.yaml
+    asserts:
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: '# web port(.*\n)*?    location ~\* \^/armonik\\\. \{\n        auth_request /oauth2/auth;\n        error_page 401 = @grpc_unauthenticated;\n        # [^\n]*\n        error_page 403 = @grpc_permission_denied;\n        auth_request_set \$auth_cookie \$upstream_http_set_cookie;\n        auth_request_set \$sso_identity \$upstream_http_x_auth_request_email;\n        # [^\n]*\n        auth_request_set \$sso_groups \$upstream_http_x_auth_request_groups;\n        # [^\n]*\n        grpc_set_header X-Certificate-Client-CN \$sso_cn;\n        grpc_set_header X-Certificate-Client-Fingerprint "sso";\n        grpc_set_header X-Impersonate-Username "";\n        grpc_set_header X-Impersonate-Id "";\n        grpc_set_header X-Forwarded-Client-Cert "";\n        grpc_set_header X-Forwarded-User "";\n        grpc_set_header X-Forwarded-Groups "";\n        grpc_pass grpc://armonik;'
+      # The Token method does not exist before the grants authorization: nothing to clear
+      - notMatchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: 'grpc_set_header Authorization'
+
+  - it: builds the user-mode CN in an http-level map, empty without a claim
+    template: armonik-nginx-conf.yaml
+    set:
+      sso:
+        cnPrefix: "user:"
+    asserts:
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: '\nmap \$sso_identity \$sso_cn \{\n    default "user:\$sso_identity";\n    "" "";\n\}\n'
+
+  - it: defaults an empty cnPrefix and fingerprint, so SSO CNs never share the certificate namespace
+    template: armonik-nginx-conf.yaml
+    set:
+      sso:
+        cnPrefix: ""
+        fingerprint: ""
+    asserts:
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: 'default "sso:\$sso_identity";'
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: 'grpc_set_header X-Certificate-Client-Fingerprint "sso";'
+
+  - it: names the identity headers through identityHeaders
+    template: armonik-nginx-conf.yaml
+    set:
+      identityHeaders:
+        commonName: X-User-Cn
+        impersonationId: X-As-Id
+    asserts:
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: 'grpc_set_header X-User-Cn \$sso_cn;'
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: '(?s)# web port.*grpc_set_header X-As-Id "";.*# grpc port'
+
+  - it: verifies client certificates on the grpc server only, with TLS and mTLS
+    template: armonik-nginx-conf.yaml
+    values:
+      - ../ci/sso-tls-mtls-values.yaml
+    set:
+      mtls.trustedCommonNames: [proxy.armonik.local]
+    asserts:
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: '(?s)# grpc port.*grpc_set_header X-Certificate-Client-CN \$client_cn;\n        grpc_set_header X-Certificate-Client-Fingerprint \$client_fingerprint;\n        grpc_set_header X-Forwarded-Client-Cert "";'
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: '~\^\(\.\+\)\\\|\(proxy\\\.armonik\\\.local\)\$ \$http_x_certificate_client_cn;'
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: '(?s)# web port.*grpc_set_header X-Certificate-Client-CN \$sso_cn;.*# grpc port'
+
+  - it: maps IdP groups in order, escaped, matched whole, empty by default
+    template: armonik-nginx-conf.yaml
+    values:
+      - ../ci/sso-legacy-group-values.yaml
+    asserts:
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: '\nmap \$sso_groups \$sso_cn \{\n    default "";\n    "~\(\^\|,\)armonik\\\.admins\(,\|\$\)" "sso-group:admins";\n    "~\(\^\|,\)/armonik/c\\\+\\\+ users\(,\|\$\)" "sso-group:users";\n\}\n'
+      - notMatchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: 'map \$sso_identity'
+
+  - it: refuses an unknown identity mode
+    template: validate.yaml
+    set:
+      sso:
+        identityMode: role
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.identityMode must be user or group, got "role"'
+
+  # A certificate presenting that fingerprint would match the SSO entries.
+  - it: refuses a SHA-1 hex fingerprint
+    template: validate.yaml
+    set:
+      sso:
+        fingerprint: 0123456789abcdef0123456789ABCDEF01234567
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.fingerprint must not look like a certificate fingerprint \(32 or more hex digits, with or without colons\), got "0123456789abcdef0123456789ABCDEF01234567"'
+
+  - it: refuses a colon-separated hex fingerprint
+    template: validate.yaml
+    set:
+      sso:
+        fingerprint: "01:23:45:67:89:ab:cd:ef:01:23:45:67:89:ab:cd:ef"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.fingerprint must not look like a certificate fingerprint'
+
+  - it: accepts a short hex fingerprint
+    template: validate.yaml
+    set:
+      sso:
+        fingerprint: 0123456789abcdef0123456789abcde
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: checks no fingerprint with sso off
+    template: validate.yaml
+    set:
+      sso:
+        enabled: false
+        fingerprint: 0123456789abcdef0123456789abcdef01234567
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses an unsafe fingerprint
+    template: validate.yaml
+    set:
+      sso:
+        fingerprint: 'a"; add_header x y'
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.fingerprint may only hold'
+
+  - it: refuses an unsafe CN prefix
+    template: validate.yaml
+    set:
+      sso:
+        cnPrefix: "sso $"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.cnPrefix may only hold'
+
+  - it: refuses an unsafe group CN prefix
+    template: validate.yaml
+    set:
+      sso:
+        groupCnPrefix: "g;"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.groupCnPrefix may only hold'
+
+  - it: requires a group mapping in group mode
+    template: validate.yaml
+    set:
+      sso:
+        identityMode: group
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.groupMapping must list at least one'
+
+  - it: requires a group and a cn on every mapping entry
+    template: validate.yaml
+    set:
+      sso:
+        identityMode: group
+        groupMapping:
+          - group: admins
+            cn: admins
+          - group: users
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.groupMapping\[1\] needs a non-empty group and cn'
+
+  - it: refuses a group name that would break the nginx map
+    template: validate.yaml
+    set:
+      sso:
+        identityMode: group
+        groupMapping:
+          - group: 'a"b'
+            cn: x
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.groupMapping\[0\].group may not contain'
+
+  - it: refuses an unsafe mapped cn
+    template: validate.yaml
+    set:
+      sso:
+        identityMode: group
+        groupMapping:
+          - group: admins
+            cn: "a b"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'sso.groupMapping\[0\].cn may only hold'

@@ -164,17 +164,28 @@ mtls:
     # resolves (existingIssuer, else global.armonik.certManager.issuer, else a local Issuer).
     pem: ""
     existingSecret: ""
+  # -- Legacy Core only (global.armonik.coreAuthorization legacy): common names of client
+  # certificates, such as a proxy's, whose CN and fingerprint headers nginx forwards instead of the
+  # certificate's own.
+  trustedCommonNames: []
 
 # -- Identity headers nginx writes on gRPC requests to the control plane, replacing any sent by the
-# client. The umbrella passes these names to the control plane (Identity__* in its control and init
-# conf layers); a control plane installed as its own release keeps ArmoniK Core's defaults, which
-# are the values below. certificate: the client certificate verified with mTLS (ArmoniK Core method
-# Xfcc). user and groups: the identity of the SSO session on the web port (method Proxy). nginx
-# writes one of them at most and clears the others. Letters, digits and dashes only.
+# client. The umbrella passes these names to the control plane (Identity__* or Authenticator__*Header
+# in its control and init conf layers); a control plane installed as its own release keeps ArmoniK
+# Core's defaults, which are the values below. With global.armonik.coreAuthorization grants:
+# certificate, the client certificate verified with mTLS (ArmoniK Core method Xfcc), user and groups,
+# the identity of the SSO session on the web port (method Proxy). With legacy: commonName and
+# fingerprint, from the client certificate or the SSO session; the impersonation headers pass through
+# with mTLS. nginx writes one identity at most and clears the other headers, those of the other model
+# included. Letters, digits and dashes only.
 identityHeaders:
   certificate: X-Forwarded-Client-Cert
   user: X-Forwarded-User
   groups: X-Forwarded-Groups
+  commonName: X-Certificate-Client-CN
+  fingerprint: X-Certificate-Client-Fingerprint
+  impersonationUsername: X-Impersonate-Username
+  impersonationId: X-Impersonate-Id
 
 # OIDC single sign-on on the web port (admin GUI, gRPC-web, Grafana, Seq) through an oauth2-proxy
 # sidecar and nginx auth_request; the grpc port keeps mTLS for SDK and CLI clients. See
@@ -187,6 +198,15 @@ sso:
   # -- oauth2-proxy session field written as the user: email, preferred_username, or user (the OIDC
   # subject). ArmoniK Core names the caller oid:<value>, and each group of the session role:<group>.
   identityClaim: email
+  # Legacy Core only (global.armonik.coreAuthorization legacy), refused with grants, so not set here:
+  # identityMode: user          # user: one CN per person, <cnPrefix><identityClaim>. group: one CN
+  #                             # per groupMapping entry, the first IdP group present wins; a user in
+  #                             # none of them gets an empty CN, which ArmoniK Core rejects.
+  # cnPrefix: "sso:"            # keeps SSO CNs apart from certificate CNs
+  # fingerprint: sso            # fingerprint header sent with every SSO identity; declare the SSO
+  #                             # userCertificates with it. Not a hex string of 32 digits or more.
+  # groupCnPrefix: "sso-group:" # same as cnPrefix for the group-mode CNs
+  # groupMapping: []            # group mode: ordered list of {group, cn}
   # -- Unauthenticated path answering 200 on both ports, for load balancer health checks.
   healthPath: /healthz
   oauth2Proxy:

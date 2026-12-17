@@ -29,3 +29,19 @@ tests:
           pattern: 'SDK and CLI clients may present a token of the IdP on the web port'
       - notMatchRegexRaw:
           pattern: 'WARNING: mTLS is off'
+
+  - it: names the CN and fingerprint to declare for a legacy Core, user mode
+    set:
+      global.armonik.coreAuthorization: legacy
+    asserts:
+      - matchRegexRaw:
+          pattern: 'Each user reaches ArmoniK as CN "sso:<email>" and fingerprint "sso"'
+      - notMatchRegexRaw:
+          pattern: 'oid:'
+
+  - it: names one CN per mapped group for a legacy Core, group mode
+    values:
+      - ../ci/sso-legacy-group-values.yaml
+    asserts:
+      - matchRegexRaw:
+          pattern: 'control-plane.rbac.userCertificates.<user>.commonName: "sso-group:admins"   \(group "armonik.admins"\)'

@@ -96,11 +96,43 @@ Identity__{{ $key }}: {{ $value | toString | quote }}
 {{- end -}}
 
 {{/*
-Fails on the rbac values of the removed ArmoniK Core authentication: they would be silently ignored,
-leaving every request allowed. Takes .Values.
+Fails on the values of the authorization model global.armonik.coreAuthorization does not select:
+the deployed Core would silently ignore them, leaving every request allowed. grants refuses
+rbac.authentication.required, rbac.authorization.required, roles, users and userCertificates;
+legacy refuses an authorization.authentication other than None, grants and permissionSets. The
+switches that only make sets or roles available (accessModelSets, createBuiltInRoles) pass, so the
+umbrella can default both. Takes the root.
 */}}
-{{- define "armonik.control.legacyRbacGuard" -}}
-  {{- if .rbac -}}
-    {{- fail "rbac (users, roles, user certificates) is removed with the ArmoniK Core authentication it configured: set authorization instead (methods, grants and permission sets), see the chart values" -}}
+{{- define "armonik.control.authorizationModelGuard" -}}
+  {{- $rbac := .Values.rbac | default dict -}}
+  {{- $authorization := .Values.authorization | default dict -}}
+  {{- if eq (include "armonik.coreAuthorization" .) "grants" -}}
+    {{- $set := list -}}
+    {{- range $key := list "authentication" "authorization" -}}
+      {{- if list $rbac $key "required" | include "armonik.utils.index" -}}
+        {{- $set = printf "rbac.%s.required" $key | append $set -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $key := list "roles" "users" "userCertificates" -}}
+      {{- if index $rbac $key -}}
+        {{- $set = printf "rbac.%s" $key | append $set -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if $set -}}
+      {{- printf "%s: these values configure the authentication of an ArmoniK Core before the grants authorization, which global.armonik.coreAuthorization grants does not render. Set authorization instead (methods, grants and permission sets), or global.armonik.coreAuthorization legacy with such a Core version" (join ", " $set) | fail -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $set := list -}}
+    {{- if ne (include "armonik.control.authentication" .Values) "None" -}}
+      {{- $set = append $set "authorization.authentication" -}}
+    {{- end -}}
+    {{- range $key := list "grants" "permissionSets" -}}
+      {{- if index $authorization $key -}}
+        {{- $set = printf "authorization.%s" $key | append $set -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if $set -}}
+      {{- printf "%s: these values configure the grants authorization of ArmoniK Core, which global.armonik.coreAuthorization legacy does not render. Set rbac instead (users, roles and user certificates), or global.armonik.coreAuthorization grants with such a Core version" (join ", " $set) | fail -}}
+    {{- end -}}
   {{- end -}}
 {{- end -}}

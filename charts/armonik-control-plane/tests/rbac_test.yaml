@@ -1,0 +1,105 @@
+suite: legacy authentication (global.armonik.coreAuthorization legacy) and partitions
+templates:
+  - jobs/init.yaml
+  - deployments/control-plane.yaml
+values:
+  - ../ci/rbac-values.yaml
+tests:
+  - it: feeds custom roles, users and certificates to the init job as indexed env
+    template: jobs/init.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Job
+      # built-in roles (builtin-roles/*.yaml) come first, custom roles after
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: InitServices__Authentication__Roles__2
+            value: '{"Name":"operator","Permissions":["GetPartition","ListPartitions"]}'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: InitServices__Authentication__Users__0
+            value: '{"Name":"alice","Roles":["operator"]}'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: InitServices__Authentication__UserCertificates__0
+            value: '{"Cn":"alice.armonik.local","Fingerprint":"AABBCCDD","User":"alice"}'
+  - it: feeds extra partitions to the init job as indexed env
+    template: jobs/init.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: InitServices__Partitioning__Partitions__0
+            value: '{"ParentPartitionIds":[],"PartitionId":"default","PodConfiguration":null,"PodMax":100,"PodReserved":50,"PreemptionPercentage":20,"Priority":1}'
+  - it: fails when authorization is required without authentication
+    # the guard is raised from the first template that calls the helper
+    template: deployments/control-plane.yaml
+    set:
+      rbac:
+        authentication:
+          required: false
+        authorization:
+          required: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "Authorization requires authentication to be enabled"
+  - it: renders the Authenticator flags and no grants authorization in the control plane
+    template: deployments/control-plane.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthentication
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthorization
+            value: "true"
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^(Authorization|Identity)__
+  - it: renders no grants authorization in the init job
+    template: jobs/init.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^(Authorization|Identity)__
+  - it: defaults both flags to false
+    template: deployments/control-plane.yaml
+    set:
+      rbac.authentication.required: null
+      rbac.authorization.required: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthentication
+            value: "false"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthorization
+            value: "false"
+  - it: fails on the values of the grants authorization
+    template: jobs/init.yaml
+    set:
+      authorization.authentication: Xfcc
+      authorization.grants.all:
+        principal: "*"
+        permissionSet: cluster-admin
+    asserts:
+      - failedTemplate:
+          errorPattern: "^.*authorization.authentication, authorization.grants: these values configure the grants authorization of ArmoniK Core"
+  - it: accepts accessModelSets, which only makes sets available (the umbrella defaults it)
+    template: jobs/init.yaml
+    set:
+      authorization.accessModelSets: true
+    asserts:
+      - notFailedTemplate: {}
+

@@ -162,6 +162,14 @@
                 "string",
                 "null"
               ]
+            },
+            "coreAuthorization": {
+              "type": "string",
+              "enum": [
+                "grants",
+                "legacy"
+              ],
+              "description": "Authorization model of the deployed ArmoniK Core: grants (Authorization__*) or legacy (Authenticator__*, users, roles and certificates)."
             }
           }
         },

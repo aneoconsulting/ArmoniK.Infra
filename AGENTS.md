@@ -128,6 +128,10 @@ There is no materialized twin and no configuration subchart: both files range th
 - `_operators.tpl` and `_monitoring.tpl` : see below.
 - Its `values.yaml` is the single definition of the `global.armonik` cross-chart defaults. Every chart that can be a release root lifts them with `import-values: [{child: global.armonik, parent: global.armonik}]` on its `armonik-common` dependency, a subchart's globals never reaching its parent on their own.
 
+### Core authorization models
+
+`global.armonik.coreAuthorization` (`armonik.coreAuthorization`, `_coreauthorization.tpl`) selects what the charts render for the deployed Core: `grants` (default; `control-plane.authorization`, nginx writing XFCC or the SSO user and groups) or `legacy` (a Core before the grants authorization; `control-plane.rbac`, nginx writing the certificate CN and fingerprint, `mtls.trustedCommonNames`, the SSO identity as a CN through `sso.identityMode`, `cnPrefix`, `fingerprint`, `groupMapping`). It is explicit, never derived from `versions.core`: a prerelease carrying grants sorts below later releases without them. Keep three properties when touching either path: each model refuses the values of the other (its Core would ignore them and allow every request), nginx clears the headers of the other model, and grants with a method renders `Authenticator__RequireAuthentication=true` so an older Core deployed by mistake refuses every caller. Legacy tests live in `legacy-*_test.yaml` and `rbac_test.yaml`.
+
 ### Operators
 
 `charts/armonik-operators` aggregates the install-once operators (external-secrets, keda, cert-manager, psmdb-operator, cloudnative-pg, kube-prometheus-stack, and two off by default: the GCP-only cert-manager-google-cas-issuer, and the Keycloak operator for the optional Keycloak of the umbrella) and renders nothing of its own but NOTES.txt. The control surface is `global.armonik.operators.<op>.{deploy,available,namespace}`, read through the single `armonik.operators` helper:

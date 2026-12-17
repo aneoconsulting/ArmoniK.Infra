@@ -154,39 +154,39 @@ tests:
       - failedTemplate:
           errorPattern: 'sso.oauth2Proxy.bearerTokens.extraAudiences\[0\] may only hold'
 
-  - it: refuses sso.identityMode of the removed CN identity
+  - it: refuses sso.identityMode of the legacy CN identity
     set:
       sso:
         identityMode: group
     asserts:
       - failedTemplate:
-          errorPattern: 'sso.identityMode is removed'
+          errorPattern: 'sso.identityMode needs global.armonik.coreAuthorization legacy'
 
-  - it: refuses sso.cnPrefix of the removed CN identity
+  - it: refuses sso.cnPrefix of the legacy CN identity
     set:
       sso:
         cnPrefix: "sso:"
     asserts:
       - failedTemplate:
-          errorPattern: 'sso.cnPrefix is removed'
+          errorPattern: 'sso.cnPrefix needs global.armonik.coreAuthorization legacy'
 
-  - it: refuses sso.fingerprint of the removed CN identity
+  - it: refuses sso.fingerprint of the legacy CN identity
     set:
       sso:
         fingerprint: sso
     asserts:
       - failedTemplate:
-          errorPattern: 'sso.fingerprint is removed'
+          errorPattern: 'sso.fingerprint needs global.armonik.coreAuthorization legacy'
 
-  - it: refuses sso.groupCnPrefix of the removed CN identity
+  - it: refuses sso.groupCnPrefix of the legacy CN identity
     set:
       sso:
         groupCnPrefix: "sso-group:"
     asserts:
       - failedTemplate:
-          errorPattern: 'sso.groupCnPrefix is removed'
+          errorPattern: 'sso.groupCnPrefix needs global.armonik.coreAuthorization legacy'
 
-  - it: refuses sso.groupMapping of the removed CN identity
+  - it: refuses sso.groupMapping of the legacy CN identity
     set:
       sso:
         groupMapping:
@@ -194,7 +194,7 @@ tests:
             cn: admins
     asserts:
       - failedTemplate:
-          errorPattern: 'sso.groupMapping is removed'
+          errorPattern: 'sso.groupMapping needs global.armonik.coreAuthorization legacy'
 
   - it: refuses an unknown identity claim
     set:

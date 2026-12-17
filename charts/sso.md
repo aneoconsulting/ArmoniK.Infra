@@ -101,6 +101,38 @@ the call.
   `sso.enabled`, `Xfcc` without `mtls.enabled`, or `sso.enabled` with authorization on but without
   `Proxy`, which would refuse every call of the admin GUI.
 
+### Legacy Core
+
+With `global.armonik.coreAuthorization: legacy`, for a Core released before the grants
+authorization, nginx writes the session as a certificate CN and fingerprint instead
+(`identityHeaders.commonName`, `fingerprint`), cleared of the user, groups and certificate headers
+of the grants model. That Core requires both headers non-empty, and nginx always sends
+`sso.fingerprint` (default `sso`) with an SSO identity. So SSO identities are declared in
+`control-plane.rbac.userCertificates` with their `commonName` and `fingerprint: <sso.fingerprint>`.
+A client certificate always presents its real fingerprint on the grpc port, never `sso`, so it
+cannot match an SSO entry, even when the CA signed a `sso:...` CN. An entry without a fingerprint
+would match any fingerprint for its CN, such a certificate included: with SSO on, the umbrella
+refuses any `userCertificates` entry whose `commonName` starts with `cnPrefix` or `groupCnPrefix`
+(case-insensitive) unless its `fingerprint` is `sso.fingerprint`, and the ingress refuses an
+`sso.fingerprint` that looks like a certificate fingerprint. An empty prefix or fingerprint takes
+its default, so SSO identities never share the certificate CN namespace.
+
+- `identityMode: user` (default): CN is `<cnPrefix><identityClaim>`, by default `sso:<email>`. A
+  session without that claim gets an empty CN, which Core rejects.
+- `identityMode: group`: CN is `<groupCnPrefix><cn>` for the first `groupMapping` entry whose group
+  the user is in (whole group names, case-sensitive). A user in none of them gets an empty CN.
+  The ArmoniK user is then the group, not the person.
+
+`X-Impersonate-*` are always cleared on the web port. These keys are refused with `grants`.
+
+| Value (legacy only) | Default | Notes |
+|---|---|---|
+| `sso.identityMode` | `user` | `user` or `group` |
+| `sso.cnPrefix` | `sso:` | Letters, digits and `._:@+=/-` |
+| `sso.fingerprint` | `sso` | Same characters, not 32 hex digits or more |
+| `sso.groupCnPrefix` | `sso-group:` | Same characters |
+| `sso.groupMapping` | none | Group mode: ordered `{group, cn}`, at least one |
+
 ## Values
 
 | Value | Default | Notes |

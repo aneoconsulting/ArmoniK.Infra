@@ -45,6 +45,9 @@ enabled: false
     {{- $_ := hasPrefix "https://" $url | set $out "secure" -}}
     {{- /* Path of the realm when the issuer is the Keycloak of the umbrella, else empty */ -}}
     {{- $_ := set $out "keycloakRealmPath" $realmPath -}}
+    {{- if eq (include "armonik.coreAuthorization" .) "legacy" -}}
+      {{- $out = include "armonik.ingress.sso.legacyIdentity" $sso | fromYaml | merge $out -}}
+    {{- end -}}
     {{- $_ := index (include "armonik.ingress.sso.identityVars" . | fromYaml) $claim | set $out "identityVar" -}}
     {{- $_ := list $sso "networkPolicy" "idpEgressCidrs" | include "armonik.utils.index" | fromYamlArray | default list | set $out "idpEgressCidrs" -}}
     {{- $out | toYaml -}}
@@ -120,19 +123,65 @@ user: $upstream_http_x_auth_request_user
   {{- end -}}
 {{- end -}}
 
-{{/* The session field written as the user, and the keys of the CN-based identity, which ArmoniK
-     Core no longer reads: set, they would be silently ignored. */}}
+{{/* The session field written as the user, and the CN-based identity of a legacy Core
+     (global.armonik.coreAuthorization): required with legacy, refused with grants, whose Core reads
+     the user and groups instead and would silently ignore them. */}}
 {{- define "armonik.ingress.sso.validateIdentity" -}}
   {{- $sso := .Values.sso -}}
-  {{- range $key := list "identityMode" "cnPrefix" "fingerprint" "groupCnPrefix" "groupMapping" -}}
-    {{- if hasKey $sso $key -}}
-      {{- printf "sso.%s is removed: nginx writes the user and the groups of the session, which ArmoniK Core reads as oid:<%s> and role:<group> (control-plane.authorization.grants)" $key ($sso.identityClaim | default "email") | fail -}}
-    {{- end -}}
-  {{- end -}}
   {{- $claim := $sso.identityClaim | default "" | toString -}}
   {{- if not (hasKey (include "armonik.ingress.sso.identityVars" . | fromYaml) $claim) -}}
     {{- printf "sso.identityClaim must be email, preferred_username or user, got %q" $claim | fail -}}
   {{- end -}}
+  {{- if eq (include "armonik.coreAuthorization" .) "grants" -}}
+    {{- range $key := list "identityMode" "cnPrefix" "fingerprint" "groupCnPrefix" "groupMapping" -}}
+      {{- if hasKey $sso $key -}}
+        {{- printf "sso.%s needs global.armonik.coreAuthorization legacy: with grants, nginx writes the user and the groups of the session, which ArmoniK Core reads as oid:<%s> and role:<group> (control-plane.authorization.grants)" $key $claim | fail -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $legacy := include "armonik.ingress.sso.legacyIdentity" $sso | fromYaml -}}
+    {{- if not (has $legacy.identityMode (list "user" "group")) -}}
+      {{- printf "sso.identityMode must be user or group, got %q" $legacy.identityMode | fail -}}
+    {{- end -}}
+    {{- /* A real certificate fingerprint here would let that certificate match the SSO entries. */ -}}
+    {{- if $legacy.fingerprint | replace ":" "" | regexMatch "^[0-9A-Fa-f]{32,}$" -}}
+      {{- printf "sso.fingerprint must not look like a certificate fingerprint (32 or more hex digits, with or without colons), got %q" $legacy.fingerprint | fail -}}
+    {{- end -}}
+    {{- range $key := list "cnPrefix" "fingerprint" "groupCnPrefix" -}}
+      {{- dict "key" (printf "sso.%s" $key) "value" (index $legacy $key) | include "armonik.ingress.sso.validateLiteral" -}}
+    {{- end -}}
+    {{- if eq $legacy.identityMode "group" -}}
+      {{- if not $sso.groupMapping -}}
+        {{- fail "sso.groupMapping must list at least one {group, cn} with sso.identityMode=group" -}}
+      {{- end -}}
+      {{- range $i, $entry := $sso.groupMapping -}}
+        {{- $entry = $entry | default dict -}}
+        {{- $group := $entry.group | default "" | toString -}}
+        {{- $cn := $entry.cn | default "" | toString -}}
+        {{- if or (not $group) (not $cn) -}}
+          {{- printf "sso.groupMapping[%d] needs a non-empty group and cn" $i | fail -}}
+        {{- end -}}
+        {{- if regexMatch "[\"\\\\,[:cntrl:]]" $group -}}
+          {{- printf "sso.groupMapping[%d].group may not contain a double quote, a backslash, a comma or a control character, got %q" $i $group | fail -}}
+        {{- end -}}
+        {{- dict "key" (printf "sso.groupMapping[%d].cn" $i) "value" $cn | include "armonik.ingress.sso.validateLiteral" -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{/*
+CN-based identity of a legacy Core, defaulted: identityMode (user: one CN per person,
+<cnPrefix><identityClaim>; group: one CN per groupMapping entry), cnPrefix and groupCnPrefix (keep SSO
+CNs apart from certificate CNs), fingerprint (sent with every SSO identity: a client certificate
+presents its real one, so it cannot match the SSO entries). Empty values take the defaults, so the
+prefixes and the fingerprint are never empty. Takes .Values.sso.
+*/}}
+{{- define "armonik.ingress.sso.legacyIdentity" -}}
+identityMode: {{ .identityMode | default "user" | toString | quote }}
+cnPrefix: {{ .cnPrefix | default "sso:" | toString | quote }}
+fingerprint: {{ .fingerprint | default "sso" | toString | quote }}
+groupCnPrefix: {{ .groupCnPrefix | default "sso-group:" | toString | quote }}
 {{- end -}}
 
 {{/* bearerTokens: a real bool, and audiences that stay one value of --extra-jwt-issuers
@@ -371,6 +420,22 @@ map $http_content_type $grpc_error_content_type {
     ~*^application/grpc-web-text application/grpc-web-text+proto;
     ~*^application/grpc-web application/grpc-web+proto;
 }
+{{- if eq (include "armonik.coreAuthorization" .) "legacy" }}
+# Legacy Core: the CN the web server sends, empty when the session yields none so Core rejects the call
+{{- if eq $sso.identityMode "user" }}
+map $sso_identity $sso_cn {
+    default "{{ $sso.cnPrefix }}$sso_identity";
+    "" "";
+}
+{{- else }}
+map $sso_groups $sso_cn {
+    default "";
+{{- range $sso.groupMapping }}
+    "~(^|,){{ regexQuoteMeta .group }}(,|$)" "{{ $sso.groupCnPrefix }}{{ .cn }}";
+{{- end }}
+}
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -385,6 +450,22 @@ SSO is enabled on the web port (admin GUI, gRPC-web, Grafana, Seq) through oauth
     {{ $sso.publicUrl }}/oauth2/callback
   Browsers reaching the web port on another host (an IP, another name) are redirected to {{ $sso.publicUrl }}.
   The Secret {{ $sso.oauth2Proxy.existingSecret | quote }} must hold client-secret and cookie-secret.
+  {{- if eq (include "armonik.coreAuthorization" .) "legacy" }}
+  {{- if eq $sso.identityMode "user" }}
+  Each user reaches ArmoniK as CN "{{ $sso.cnPrefix }}<{{ $sso.identityClaim }}>" and fingerprint {{ $sso.fingerprint | quote }}. Declare them with both:
+    control-plane.rbac.userCertificates.<user>.commonName: "{{ $sso.cnPrefix }}<{{ $sso.identityClaim }}>"
+    control-plane.rbac.userCertificates.<user>.fingerprint: {{ $sso.fingerprint | quote }}
+  {{- else }}
+  Each groupMapping entry reaches ArmoniK as one CN, with fingerprint {{ $sso.fingerprint | quote }}; a user in no
+  mapped group is rejected. Declare them with both:
+    {{- range $sso.groupMapping }}
+    control-plane.rbac.userCertificates.<user>.commonName: "{{ $sso.groupCnPrefix }}{{ .cn }}"   (group {{ .group | quote }})
+    {{- end }}
+    control-plane.rbac.userCertificates.<user>.fingerprint: {{ $sso.fingerprint | quote }}
+  {{- end }}
+  A client certificate always presents its real fingerprint, so it never matches these entries,
+  even one whose CA signed a "{{ $sso.cnPrefix }}..." CN.
+  {{- else }}
   Each user reaches ArmoniK as oid:<{{ $sso.identityClaim }}>, with each group of the session as role:<group>
   (groups from the IdP claim {{ $sso.oauth2Proxy.groupsClaim | quote }}). Select the Proxy method and grant them in the
   control plane, for instance:
@@ -392,6 +473,7 @@ SSO is enabled on the web port (admin GUI, gRPC-web, Grafana, Seq) through oauth
     control-plane.authorization.grants.<id>: {principal: role:<group>, permissionSet: <set>}
   A group whose name holds a comma reaches ArmoniK as several roles: grant only groups users cannot
   name themselves.
+  {{- end }}
   {{- if not $sso.oauth2Proxy.sessionCookieMinimal }}
   WARNING: sessionCookieMinimal is off, so the session cookie also carries the OAuth tokens. Past
   4 KB (common with Keycloak or Entra ID) oauth2-proxy splits it in _0/_1, and nginx passes on only

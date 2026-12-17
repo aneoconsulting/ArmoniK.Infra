@@ -127,16 +127,28 @@ tests:
       - failedTemplate:
           errorPattern: 'identityHeaders.user cannot be Authorization'
 
-  - it: rejects a header key of the removed CN and fingerprint identity
+  - it: clears the headers of the legacy identity, so that a legacy Core finds none
+    template: armonik-nginx-conf.yaml
+    values:
+      - ../ci/tls-mtls-values.yaml
+    asserts:
+      - matchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: 'grpc_set_header Authorization "";\n        grpc_set_header X-Certificate-Client-CN "";\n        grpc_set_header X-Certificate-Client-Fingerprint "";\n        grpc_set_header X-Impersonate-Username "";\n        grpc_set_header X-Impersonate-Id "";\n        grpc_pass'
+      - notMatchRegex:
+          path: spec.target.template.data["armonik.conf"]
+          pattern: 'proxy_hide_header X-Certificate'
+
+  - it: rejects a legacy header name repeating a grants one
     template: validate.yaml
     set:
       identityHeaders:
-        commonName: X-Certificate-Client-CN
+        commonName: X-Forwarded-User
     asserts:
       - failedTemplate:
-          errorPattern: 'identityHeaders.commonName is removed'
+          errorPattern: 'identityHeaders.commonName repeats identityHeaders.user'
 
-  - it: rejects mtls.trustedCommonNames, which ArmoniK Core cannot honor
+  - it: rejects mtls.trustedCommonNames, which a Core with grants cannot honor
     template: validate.yaml
     values:
       - ../ci/tls-mtls-values.yaml
@@ -146,4 +158,4 @@ tests:
           - proxy.armonik.local
     asserts:
       - failedTemplate:
-          errorPattern: 'mtls.trustedCommonNames is removed'
+          errorPattern: 'mtls.trustedCommonNames needs global.armonik.coreAuthorization legacy'

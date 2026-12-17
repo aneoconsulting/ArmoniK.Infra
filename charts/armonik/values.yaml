@@ -79,6 +79,10 @@ control-plane:
     # The sets of the Core access model, for grants to name; nothing is rendered until
     # authorization.authentication selects a method.
     accessModelSets: true
+  rbac:
+    # Read only with global.armonik.coreAuthorization legacy: the built-in roles Submitter and
+    # Monitoring, for rbac.users to name.
+    createBuiltInRoles: true
   # priorityClassName:
 
 compute-plane:

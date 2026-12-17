@@ -12,6 +12,9 @@ env:
   Serilog__MinimumLevel__Override__ArmoniK.Authorization.Audit: Information
 {{- end }}
 {{- if eq $level "Information" }}
+  {{- if eq (include "armonik.coreAuthorization" .) "legacy" }}
+  Serilog__MinimumLevel__Override__ArmoniK.Core.Common.Auth.Authentication.Authenticator: Warning
+  {{- end }}
   Serilog__MinimumLevel__Override__Grpc.AspNetCore.Server.ServerCallHandler: Warning
   Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Authorization: Warning
   Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Hosting.Diagnostics: Warning

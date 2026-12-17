@@ -154,13 +154,13 @@ tests:
     asserts:
       - matchRegex:
           path: spec.target.template.data["armonik.conf"]
-          pattern: '# web port(.*\n)*?    location ~\* \^/armonik\\\. \{\n        auth_request /oauth2/auth;\n        error_page 401 = @grpc_unauthenticated;\n        # [^\n]*\n        error_page 403 = @grpc_permission_denied;\n        auth_request_set \$auth_cookie \$upstream_http_set_cookie;\n        auth_request_set \$sso_identity \$upstream_http_x_auth_request_email;\n        # [^\n]*\n        auth_request_set \$sso_groups \$upstream_http_x_auth_request_groups;\n        # [^\n]*\n        grpc_set_header X-Forwarded-User \$sso_identity;\n        grpc_set_header X-Forwarded-Groups \$sso_groups;\n        grpc_set_header X-Forwarded-Client-Cert "";\n        grpc_set_header Authorization "";\n        grpc_pass grpc://armonik;'
+          pattern: '# web port(.*\n)*?    location ~\* \^/armonik\\\. \{\n        auth_request /oauth2/auth;\n        error_page 401 = @grpc_unauthenticated;\n        # [^\n]*\n        error_page 403 = @grpc_permission_denied;\n        auth_request_set \$auth_cookie \$upstream_http_set_cookie;\n        auth_request_set \$sso_identity \$upstream_http_x_auth_request_email;\n        # [^\n]*\n        auth_request_set \$sso_groups \$upstream_http_x_auth_request_groups;\n        # [^\n]*\n        grpc_set_header X-Forwarded-User \$sso_identity;\n        grpc_set_header X-Forwarded-Groups \$sso_groups;\n        grpc_set_header X-Forwarded-Client-Cert "";\n        grpc_set_header Authorization "";\n        grpc_set_header X-Certificate-Client-CN "";\n        grpc_set_header X-Certificate-Client-Fingerprint "";\n        grpc_set_header X-Impersonate-Username "";\n        grpc_set_header X-Impersonate-Id "";\n        grpc_pass grpc://armonik;'
 
   - it: builds no CN from the session
     asserts:
       - notMatchRegex:
           path: spec.target.template.data["armonik.conf"]
-          pattern: 'sso_cn|X-Certificate-Client|X-Impersonate'
+          pattern: 'sso_cn|grpc_set_header X-(Certificate-Client|Impersonate)-[A-Za-z]+ [^"]'
 
   - it: reads the configured identity claim
     set:
@@ -211,7 +211,7 @@ tests:
           pattern: '(?s)ssl_verify_client on;.*ssl_verify_client on;'
       - matchRegex:
           path: spec.target.template.data["armonik.conf"]
-          pattern: '(?s)# grpc port.*grpc_set_header X-Forwarded-Client-Cert "Cert=\\"\$ssl_client_escaped_cert\\"";\n        grpc_set_header X-Forwarded-User "";\n        grpc_set_header X-Forwarded-Groups "";\n        grpc_set_header Authorization "";\n        grpc_pass'
+          pattern: '(?s)# grpc port.*grpc_set_header X-Forwarded-Client-Cert "Cert=\\"\$ssl_client_escaped_cert\\"";\n        grpc_set_header X-Forwarded-User "";\n        grpc_set_header X-Forwarded-Groups "";\n        grpc_set_header Authorization "";\n        grpc_set_header X-Certificate-Client-CN "";\n        grpc_set_header X-Certificate-Client-Fingerprint "";\n        grpc_set_header X-Impersonate-Username "";\n        grpc_set_header X-Impersonate-Id "";\n        grpc_pass'
       - matchRegex:
           path: spec.target.template.data["armonik.conf"]
           pattern: '(?s)# web port.*grpc_set_header X-Forwarded-User \$sso_identity;.*grpc_set_header X-Forwarded-Client-Cert "";.*# grpc port'

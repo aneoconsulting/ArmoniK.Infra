@@ -146,11 +146,36 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "authorization.permissionSets.broken must be a list"
-  - it: fails on the rbac values of the removed authentication
+  - it: fails on the rbac values of the legacy authentication
     # the guard is raised from the first template that calls the helper
     template: jobs/init.yaml
     set:
       rbac.authentication.required: true
+      rbac.users.alice: [Submitter]
     asserts:
       - failedTemplate:
-          errorPattern: "rbac .* is removed"
+          errorPattern: "^.*rbac.authentication.required, rbac.users: these values configure the authentication of an ArmoniK Core before the grants authorization"
+  - it: accepts createBuiltInRoles, which only makes roles available (the umbrella defaults it)
+    template: deployments/control-plane.yaml
+    set:
+      rbac.createBuiltInRoles: true
+    asserts:
+      - notFailedTemplate: {}
+  - it: requires authentication of an older Core deployed by mistake, so that it refuses callers
+    template: deployments/control-plane.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthentication
+            value: "true"
+  - it: does not require authentication of an older Core without a method
+    template: deployments/control-plane.yaml
+    set:
+      authorization.authentication: None
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthentication
+            value: "true"

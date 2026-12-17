@@ -63,7 +63,8 @@ extraPartitions:
   #   preemptionPercentage: 20
   #   priority: 1
 
-# -- Authorization of requests by ArmoniK Core, rendered in the control plane and the init Job (which
+# -- Authorization of requests by ArmoniK Core with the grants authorization
+# (global.armonik.coreAuthorization grants), rendered in the control plane and the init Job (which
 # reconciles the grants and permission sets with the database). See the Core documentation,
 # "Authentication and Authorization".
 authorization:
@@ -91,6 +92,32 @@ authorization:
   # -- Identity settings (Identity__<key>), such as Authority and Audience for Token. The umbrella
   # derives the header names from the ingress; a value here wins.
   identity: {}
+
+# -- Authentication of ArmoniK Core before the grants authorization (global.armonik.coreAuthorization
+# legacy): users, roles and user certificates, written to the database by the init Job. Refused with
+# grants, which this Core does not read.
+rbac:
+  authentication:
+    # -- Authenticator__RequireAuthentication: identify callers by the certificate CN and fingerprint
+    # headers of the ingress.
+    required: false
+  authorization:
+    # -- Authenticator__RequireAuthorization: check the permissions of their roles. Needs
+    # authentication.
+    required: false
+  # -- Add the built-in roles of builtin-roles/ (Submitter, Monitoring) to roles, which win on a name.
+  createBuiltInRoles: false
+  # -- Roles by name, each a list of permissions such as Submitter:CreateSession.
+  roles: {}
+  # <roleName>: [<permission>, ...]
+  # -- Users by name, each a list of role names.
+  users: {}
+  # <username>: [<roleName>, ...]
+  # -- Certificate of each user: commonName and fingerprint, as the ingress writes them.
+  userCertificates: {}
+  # <username>:
+  #   commonName: ""
+  #   fingerprint: ""
 
 serviceAccount:
   create: true

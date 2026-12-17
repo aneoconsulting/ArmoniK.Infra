@@ -105,6 +105,7 @@ ok umbrella-mongodb-exporter     armonik        -f charts/armonik/ci/mongodb-exp
 ok umbrella-mongodb-exporter-tls armonik        -f charts/armonik/ci/mongodb-exporter-tls-values.yaml
 ok umbrella-postgresql-certmanager armonik       -f charts/armonik/ci/postgresql-certmanager-values.yaml
 ok umbrella-authz         armonik               -f charts/armonik/ci/authz-values.yaml
+ok umbrella-legacy        armonik               -f charts/armonik/ci/legacy-values.yaml
 ok operators-keycloak     armonik-operators     --set global.armonik.operators.keycloakOperator.deploy=true
 ok umbrella-keycloak      armonik               -f charts/armonik/ci/keycloak-values.yaml
 ok compute-partitions     armonik-compute-plane -f charts/armonik-compute-plane/ci/partitions-values.yaml
@@ -115,6 +116,7 @@ ok compute-fluent-bit-sidecar armonik-compute-plane -f charts/armonik-compute-pl
 fail_with compute-kube-1.28 armonik-compute-plane "incompatible with Kubernetes v1.28.0" \
   -f charts/armonik-compute-plane/ci/partitions-values.yaml --kube-version 1.28.0
 ok control-authz-full     armonik-control-plane -f charts/armonik-control-plane/ci/authorization-values.yaml
+ok control-legacy-rbac-full armonik-control-plane -f charts/armonik-control-plane/ci/rbac-values.yaml
 ok control-headless-init  armonik-control-plane -f charts/armonik-control-plane/ci/headless-init-values.yaml
 ok ingress-near-default   armonik-ingress       -f charts/armonik-ingress/ci/default-values.yaml
 ok ingress-tls-mtls       armonik-ingress       -f charts/armonik-ingress/ci/tls-mtls-values.yaml
@@ -124,6 +126,7 @@ ok ingress-patches        armonik-ingress       -f charts/armonik-ingress/ci/pat
 ok ingress-sso            armonik-ingress       -f charts/armonik-ingress/ci/sso-values.yaml
 ok ingress-sso-tls-mtls   armonik-ingress       -f charts/armonik-ingress/ci/sso-tls-mtls-values.yaml
 ok ingress-sso-eso        armonik-ingress       -f charts/armonik-ingress/ci/sso-eso-values.yaml
+ok ingress-sso-legacy-group armonik-ingress     -f charts/armonik-ingress/ci/sso-legacy-group-values.yaml
 ok umbrella-sso-netpol    armonik               --set networkPolicy.enabled=true \
   --set ingress.sso.enabled=true --set ingress.sso.publicUrl=https://armonik.example.com \
   --set ingress.sso.oauth2Proxy.issuerUrl=https://idp.example.com \
@@ -154,9 +157,19 @@ fail_with ingress-sso-gateway armonik-ingress \
 fail_with ingress-sso-before-1.29 armonik-ingress \
   "sso.enabled needs Kubernetes 1.29 or later" \
   -f charts/armonik-ingress/ci/sso-values.yaml --kube-version 1.28.0
+# Each authorization model refuses the values of the other, which its Core would ignore
 fail_with control-legacy-rbac armonik-control-plane \
-  "rbac (users, roles, user certificates) is removed" \
+  "these values configure the authentication of an ArmoniK Core before the grants authorization" \
   -f test/fixtures/armonik-control-plane/legacy-rbac-values.yaml
+fail_with control-legacy-with-grants armonik-control-plane \
+  "these values configure the grants authorization of ArmoniK Core" \
+  -f charts/armonik-control-plane/ci/rbac-values.yaml --set authorization.authentication=Xfcc
+fail_with ingress-grants-with-legacy-sso armonik-ingress \
+  "sso.identityMode needs global.armonik.coreAuthorization legacy" \
+  -f charts/armonik-ingress/ci/sso-legacy-group-values.yaml --set global.armonik.coreAuthorization=grants
+fail_with umbrella-unknown-model armonik \
+  "value must be one of 'grants', 'legacy'" \
+  --set global.armonik.coreAuthorization=rbac
 fail_with control-unknown-method armonik-control-plane \
   "holds \"Mtls\": use None, or Xfcc, Token and Proxy" \
   --set authorization.authentication=Mtls

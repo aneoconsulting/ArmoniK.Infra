@@ -1,0 +1,7 @@
+# Expected failure: with global.armonik.coreAuthorization grants (the default), the rbac values of
+# the legacy ArmoniK Core authentication would be ignored, leaving every request allowed.
+rbac:
+  authentication:
+    required: true
+  authorization:
+    required: true

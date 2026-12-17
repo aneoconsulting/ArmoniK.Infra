@@ -1,4 +1,4 @@
-suite: authentication and partitions
+suite: legacy authentication (global.armonik.coreAuthorization legacy) and partitions
 templates:
   - jobs/init.yaml
   - deployments/control-plane.yaml
@@ -48,3 +48,58 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "Authorization requires authentication to be enabled"
+  - it: renders the Authenticator flags and no grants authorization in the control plane
+    template: deployments/control-plane.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthentication
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthorization
+            value: "true"
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^(Authorization|Identity)__
+  - it: renders no grants authorization in the init job
+    template: jobs/init.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^(Authorization|Identity)__
+  - it: defaults both flags to false
+    template: deployments/control-plane.yaml
+    set:
+      rbac.authentication.required: null
+      rbac.authorization.required: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthentication
+            value: "false"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Authenticator__RequireAuthorization
+            value: "false"
+  - it: fails on the values of the grants authorization
+    template: jobs/init.yaml
+    set:
+      authorization.authentication: Xfcc
+      authorization.grants.all:
+        principal: "*"
+        permissionSet: cluster-admin
+    asserts:
+      - failedTemplate:
+          errorPattern: "^.*authorization.authentication, authorization.grants: these values configure the grants authorization of ArmoniK Core"
+  - it: accepts accessModelSets, which only makes sets available (the umbrella defaults it)
+    template: jobs/init.yaml
+    set:
+      authorization.accessModelSets: true
+    asserts:
+      - notFailedTemplate: {}
+

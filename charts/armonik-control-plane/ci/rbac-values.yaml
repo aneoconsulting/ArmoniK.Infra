@@ -1,6 +1,10 @@
-# Full authentication surface: built-in roles (builtin-roles/*.yaml), custom
-# roles/users/user certificates (indexed InitServices__Authentication__* env in
-# the init Job), and extra partitions (indexed InitServices__Partitioning__*).
+# Authentication of a Core before the grants authorization (global.armonik.coreAuthorization
+# legacy): built-in roles (builtin-roles/*.yaml), custom roles/users/user certificates (indexed
+# InitServices__Authentication__* env in the init Job), and extra partitions (indexed
+# InitServices__Partitioning__*).
+global:
+  armonik:
+    coreAuthorization: legacy
 init:
   enabled: true
 extraPartitions:

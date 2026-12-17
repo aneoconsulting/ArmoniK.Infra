@@ -12,3 +12,12 @@
 
 {{- /* Every sso guard lives in the resolver. */ -}}
 {{- $_ := include "armonik.ingress.sso" . -}}
+
+{{- /* Settings of the legacy CN and fingerprint identity, which a Core with the grants
+       authorization does not read: set, they would be silently ignored. */ -}}
+{{- if eq (include "armonik.coreAuthorization" .) "grants" -}}
+  {{- if list .Values "mtls" "trustedCommonNames" | include "armonik.utils.index" -}}
+    {{- fail "mtls.trustedCommonNames needs global.armonik.coreAuthorization legacy: a Core with the grants authorization reads one client certificate, written by this ingress, so a proxy cannot forward the identity of another client. A proxy authenticating callers itself uses the Proxy or Token method instead" -}}
+  {{- end -}}
+{{- end -}}
+{{- $_ := include "armonik.ingress.identityHeaders" .Values -}}

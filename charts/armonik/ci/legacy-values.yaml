@@ -1,0 +1,43 @@
+# A Core before the grants authorization (global.armonik.coreAuthorization legacy, with a Core
+# version released before it): users, roles and certificates in rbac, client certificates on the
+# grpc port (CN and fingerprint, a trusted proxy CN) and the SSO identity as a CN on the web port.
+global:
+  armonik:
+    coreAuthorization: legacy
+    versions:
+      core: 0.41.4
+control-plane:
+  rbac:
+    authentication:
+      required: true
+    authorization:
+      required: true
+    users:
+      alice: [Submitter]
+      sso-alice: [Monitoring]
+    userCertificates:
+      alice:
+        commonName: alice.armonik.local
+        fingerprint: "AABBCCDD"
+      sso-alice:
+        commonName: "sso:alice@example.com"
+        fingerprint: sso
+ingress:
+  tls:
+    enabled: true
+  mtls:
+    enabled: true
+    certificationAuthority:
+      pem: |
+        -----BEGIN CERTIFICATE-----
+        MIIBszCCAVmgAwIBAgIUfake0000000000000000000000000000
+        -----END CERTIFICATE-----
+    trustedCommonNames:
+      - proxy.armonik.local
+  sso:
+    enabled: true
+    publicUrl: https://armonik.example.com
+    oauth2Proxy:
+      issuerUrl: https://idp.example.com/realms/armonik
+      clientId: armonik
+      existingSecret: armonik-oauth2-proxy

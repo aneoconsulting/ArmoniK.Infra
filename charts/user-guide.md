@@ -422,7 +422,8 @@ ingress:
 ### Example 2 — Add mTLS
 
 ```yaml
-# Clients must present a cert signed by this CA with an allowed CN
+# Clients must present a cert signed by this CA; nginx forwards it to the control plane, which
+# names the caller cn:<common name> with a role:<unit> per organizational unit (method Xfcc)
 ingress:
   tls:
     enabled: true
@@ -430,9 +431,59 @@ ingress:
     enabled: true
     certificationAuthority:
       existingSecret: client-ca   # or pem: | ... ; empty = issued by cert-manager
-    trustedCommonNames:
-      - client.armonik.local
+control-plane:
+  authorization:
+    authentication: Xfcc
+    configRevision: 1             # increase it with every change of the grants
+    grants:
+      platform:
+        principal: role:platform-team   # certificates issued with OU=platform-team
+        permissionSet: cluster-admin
 ```
+
+Without `control-plane.authorization.authentication`, the control plane allows every request: the
+certificate only gates the connection. Browsers can authenticate on the web port with SSO instead
+(method `Proxy`), see [sso.md](sso.md).
+
+A Core released before the grants authorization reads the certificate CN and fingerprint instead,
+with users, roles and certificates declared in `control-plane.rbac`. Select that model with
+`global.armonik.coreAuthorization: legacy`, together with such a Core version, which no Core version
+number reveals at render time:
+
+```yaml
+global:
+  armonik:
+    coreAuthorization: legacy
+    versions:
+      core: 0.41.4                # a Core before the grants authorization
+ingress:
+  tls:
+    enabled: true
+  mtls:
+    enabled: true
+    certificationAuthority:
+      existingSecret: client-ca
+    trustedCommonNames: []        # legacy only: CNs of proxies forwarding another client's CN
+control-plane:
+  rbac:
+    authentication:
+      required: true
+    authorization:
+      required: true
+    users:
+      alice: [Submitter]          # built-in role, umbrella default rbac.createBuiltInRoles
+    userCertificates:
+      alice:
+        commonName: alice.armonik.local
+        fingerprint: <SHA-1 fingerprint of the certificate, as nginx's $ssl_client_fingerprint>
+```
+
+Each model refuses the values of the other, which its Core would silently ignore. nginx writes only
+the headers of the selected model and clears those of the other, so a Core of the other model
+deployed by mistake finds no identity; with grants and a method selected, the control plane also
+gets `Authenticator__RequireAuthentication=true`, so an older Core refuses every caller instead of
+allowing every request. A Core with the grants authorization refuses to start on legacy values
+requiring authentication.
 
 ### Example 3 — Disable TLS
 

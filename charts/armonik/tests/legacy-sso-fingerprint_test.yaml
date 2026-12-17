@@ -1,4 +1,4 @@
-suite: umbrella sso identities bound to the sso fingerprint
+suite: umbrella sso identities of a legacy Core bound to the sso fingerprint
 # sso needs Kubernetes 1.29 (native sidecar); helm-unittest defaults to 1.20.
 capabilities:
   majorVersion: 1
@@ -9,6 +9,7 @@ release:
 templates:
   - templates/validate.yaml
 set:
+  global.armonik.coreAuthorization: legacy
   ingress:
     sso:
       enabled: true
@@ -119,8 +120,8 @@ tests:
       - failedTemplate:
           errorPattern: 'userCertificates.alice.fingerprint must be "oidc" \(ingress.sso.fingerprint\), got "sso": its commonName "oidc/alice@example.com" starts with ingress.sso.cnPrefix "oidc/"'
 
-  # groupCnPrefix may be empty in user mode: it must not claim every CN.
-  - it: ignores an empty groupCnPrefix in user mode
+  # An empty groupCnPrefix takes its default: it must not claim every CN.
+  - it: defaults an empty groupCnPrefix, which claims no other CN
     set:
       ingress:
         sso:
@@ -137,14 +138,19 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
-  - it: refuses an empty cnPrefix through the ingress resolver
+  - it: defaults an empty cnPrefix through the ingress resolver
     set:
       ingress:
         sso:
           cnPrefix: ""
+      control-plane:
+        rbac:
+          userCertificates:
+            alice:
+              commonName: sso:alice@example.com
     asserts:
       - failedTemplate:
-          errorPattern: 'sso.cnPrefix must not be empty'
+          errorPattern: 'starts with ingress.sso.cnPrefix "sso:"'
 
   - it: refuses a hex sso.fingerprint through the ingress resolver
     set:

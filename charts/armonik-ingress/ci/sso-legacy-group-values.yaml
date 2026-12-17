@@ -1,7 +1,10 @@
-# SSO in group mode, the CN coming from the first matching IdP group. Group names carry regex
+# SSO of a Core before the grants authorization (global.armonik.coreAuthorization legacy) in group
+# mode, the CN coming from the first matching IdP group. Group names carry regex
 # metacharacters and a space to exercise their escaping in the nginx map. The client and cookie
 # secrets come from an existing ESO store, and NetworkPolicies are on.
 global:
+  armonik:
+    coreAuthorization: legacy
   environment:
     name: ci
     description: ArmoniK CI environment

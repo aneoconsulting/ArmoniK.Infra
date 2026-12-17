@@ -60,3 +60,46 @@ Usage:
   {{- end }}
   {{- $builtInRoles | toYaml }}
 {{- end }}
+
+{{/*
+Authenticator flags of the legacy model (global.armonik.coreAuthorization legacy). Authorization
+without authentication fails, Core refusing it. Takes the root.
+*/}}
+{{- define "armonik.control.rbac.env" -}}
+  {{- $authentication := list .Values "rbac" "authentication" "required" | include "armonik.utils.index" | empty | not -}}
+  {{- $authorization := list .Values "rbac" "authorization" "required" | include "armonik.utils.index" | empty | not -}}
+  {{- if and $authorization (not $authentication) -}}
+    {{- fail "Authorization requires authentication to be enabled: rbac.authorization.required needs rbac.authentication.required" -}}
+  {{- end }}
+Authenticator__RequireAuthentication: {{ $authentication | toString | quote }}
+Authenticator__RequireAuthorization: {{ $authorization | toString | quote }}
+{{- end -}}
+
+{{/*
+Roles, users and user certificates of the legacy model, as the indexed InitServices__Authentication
+env the init Job writes to the database. With createBuiltInRoles, the built-in roles join
+rbac.roles, which wins on a name collision. Each list is indexed from 0. Takes the root.
+*/}}
+{{- define "armonik.control.rbac.initEnv" -}}
+  {{- $rbac := .Values.rbac | default dict -}}
+  {{- $roles := $rbac.roles | default dict | deepCopy -}}
+  {{- if $rbac.createBuiltInRoles -}}
+    {{- $_ := include "armonik.control.rbac.builtInRoles" . | fromYaml | merge $roles -}}
+  {{- end -}}
+  {{- $i := 0 -}}
+  {{- range $role, $permissions := $roles }}
+InitServices__Authentication__Roles__{{ $i }}: {{ include "armonik.control.rbac.role.format" (list $role $permissions) | quote }}
+    {{- $i = add1 $i -}}
+  {{- end -}}
+  {{- $i = 0 -}}
+  {{- range $user, $userRoles := $rbac.users }}
+InitServices__Authentication__Users__{{ $i }}: {{ include "armonik.control.rbac.user.format" (list $user $userRoles) | quote }}
+    {{- $i = add1 $i -}}
+  {{- end -}}
+  {{- $i = 0 -}}
+  {{- range $user, $cert := $rbac.userCertificates }}
+    {{- $cert = $cert | default dict }}
+InitServices__Authentication__UserCertificates__{{ $i }}: {{ include "armonik.control.rbac.userCertificate.format" (list $user $cert.commonName $cert.fingerprint) | quote }}
+    {{- $i = add1 $i -}}
+  {{- end -}}
+{{- end -}}

@@ -60,10 +60,21 @@ does NOT prove a worker exists.
 {{- end }}
 **********************************************************
 
-{{- $cp := index .Values "control-plane" | default dict }}
-{{- $cpRbac := $cp.rbac | default dict }}
-{{- $cpAuth := $cpRbac.authentication | default dict }}
-{{- if and (not $cpRbac.userCertificates) $cpAuth.required }}
+{{- $authentication := "None" }}
+{{- $authorization := dict }}
+{{- $cpRbac := dict }}
+{{- with index .Subcharts "control-plane" }}
+{{- $authentication = include "armonik.control.authentication" .Values }}
+{{- $authorization = .Values.authorization | default dict }}
+{{- $cpRbac = .Values.rbac | default dict }}
+{{- end }}
+{{- $legacy := eq (include "armonik.coreAuthorization" .) "legacy" }}
+{{- $legacyAuthentication := and $legacy (list $cpRbac "authentication" "required" | include "armonik.utils.index") }}
+{{- if $legacy }}
+ArmoniK Core is deployed with its authentication before the grants authorization
+  (global.armonik.coreAuthorization legacy): global.armonik.versions.core must name such a Core
+  version, the default being a Core with the grants authorization.
+{{- if and $legacyAuthentication (not $cpRbac.userCertificates) }}
 Authentication in ArmoniK is enabled{{ if $cpRbac.createBuiltInRoles }}, default roles "Submitter" and "Monitoring" were created{{ end }}.
 To query the cluster:
 
@@ -96,6 +107,28 @@ rbac:
   4. Use the same keys in users and userCertificates.
   5. Pass it as a values file to a standalone control-plane (recipe below).
 {{- end }}
+{{- else if ne $authentication "None" }}
+Authorization in ArmoniK is enabled ({{ $authentication }}), at configRevision {{ $authorization.configRevision | default 0 }}.
+  Increase control-plane.authorization.configRevision with every change of the grants or permission
+  sets: the init Job reconciles them with the database, and keeps a stored revision as it is when the
+  configured one is not higher.
+{{- if not $authorization.grants }}
+  WARNING: control-plane.authorization.grants is empty, so every request is refused. For instance:
+
+### YAML start ###
+control-plane:
+  authorization:
+    grants:
+      team-create:
+        principal: role:<group or certificate OU>
+        permissionSet: session-create
+      team-own:
+        principal: role:<group or certificate OU>
+        permissionSet: session-own
+        condition: session.owner == request.caller && grant.principal in session.createdUnder
+### YAML end ###
+{{- end }}
+{{- end }}
 
 {{- $mountPath := include "armonik.conf.mountPath" $ }}
 {{- $confNamespace := include "armonik.namespace" $ }}
@@ -123,6 +156,9 @@ To add a standalone compute-plane with new partitions:
      helm install <release-name> ./charts/armonik-compute-plane \
        -n {{ $confNamespace }} \
        --set conf.source={{ .Release.Name }} \
+      {{- if $legacy }}
+       --set global.armonik.versions.core={{ list .Values "global" "armonik" "versions" "core" | include "armonik.utils.index" | default "<core-version>" }} \
+      {{- end }}
       {{- if not $ownComputePlane }}
        --set serviceAccount.create=true \
       {{- end }}
@@ -147,10 +183,16 @@ To add a standalone control-plane (with optional external partitions):
      helm install <release-name> ./charts/armonik-control-plane \
        -n {{ $confNamespace }} \
        --set conf.source={{ .Release.Name }} \
+      {{- if $legacy }}
+       --set global.armonik.coreAuthorization=legacy \
+       --set global.armonik.versions.core={{ list .Values "global" "armonik" "versions" "core" | include "armonik.utils.index" | default "<core-version>" }} \
+      {{- end }}
       {{- if ne $mountPath "/mounts" }}
        --set conf.mountPath={{ $mountPath }} \
       {{- end }}
-      {{- if $cpAuth.required }}
+      {{- if ne $authentication "None" }}
+       -f <your-authorization>.yaml \
+      {{- else if $legacyAuthentication }}
        -f <your-authentication-data>.yaml \
       {{- end }}
        [-f <your-control-plane>.yaml]
@@ -211,3 +253,10 @@ A reinstall reuses the old MongoDB volume, so partitions of a previous release s
 database.
 
 {{- with .Subcharts.ingress }}{{ include "armonik.ingress.sso.notes" . }}{{ end }}
+{{- if (include "armonik.keycloak" . | fromYaml).enabled }}
+
+WARNING: the Keycloak of global.armonik.keycloak.enabled is for development only. It has no
+  database: users and changes made in Keycloak are lost when its pod is replaced, and reimported
+  users get new ids, so they may lose their sessions. In production, set
+  ingress.sso.oauth2Proxy.issuerUrl to an identity provider of your own.
+{{- end }}

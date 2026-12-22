@@ -1,6 +1,7 @@
 {{- if .Values.metricsExporter.enabled }}
 {{- $conf := list
     (include "armonik.control.metrics.confHelper" $ | fromYaml)
+    (include "armonik.conf.database" $ | fromYaml)
     .Values.conf
     .Values.metricsExporter.conf
   | include "armonik.conf.merge" | fromYaml }}

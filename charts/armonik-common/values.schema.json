@@ -84,6 +84,45 @@
                 }
               }
             },
+            "database": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "PostgreSQL credentials the pods read straight from a Secret, without External Secrets.",
+              "properties": {
+                "existingSecret": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "usernameField": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "passwordField": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "caSecret": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "caField": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
             "monitoring": {
               "type": [
                 "object",

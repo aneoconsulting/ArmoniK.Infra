@@ -41,3 +41,19 @@
 {{- if and $postgresqlEnabled (not $ops.postgresqlOperator.available) -}}
   {{- fail "dependencies.postgresql.enabled=true requires global.armonik.operators.postgresqlOperator.available=true: the Cluster CR needs the CloudNativePG CRDs." -}}
 {{- end -}}
+
+{{- /* One source for the PostgreSQL credentials: the pods ignore this block when the core layer has them. */ -}}
+{{- if and $ops.externalSecrets.available (list .Values "global" "armonik" "database" "existingSecret" | include "armonik.utils.index") -}}
+  {{- fail "global.armonik.database is only read when global.armonik.operators.externalSecrets.available=false: use dependencies.externalPostgresql.credentials and .ca, or make External Secrets unavailable." -}}
+{{- end -}}
+
+{{- /* Without External Secrets the ingress cannot read the URLs Secret and guesses the control plane's
+       address (armonik.ingress.controlPlaneUrl), knowing neither its port nor its namespace. */ -}}
+{{- if not $ops.externalSecrets.available -}}
+  {{- $url := include "armonik.controlPlane.url" $ -}}
+  {{- with .Subcharts.ingress -}}
+    {{- if and $url (not .Values.control_plane_url) (ne $url (include "armonik.ingress.controlPlaneUrl" .)) -}}
+      {{- printf "the ingress cannot derive the control plane's address without External Secrets: set ingress.control_plane_url to %q." $url | fail -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

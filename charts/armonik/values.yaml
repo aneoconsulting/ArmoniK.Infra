@@ -114,6 +114,9 @@ conf:
   refreshInterval: 1m0s
   # CreatedOnce, Periodic (the ESO default) or OnChange.
   refreshPolicy: Periodic
+  # Annotations of the ServiceAccount the SecretStores authenticate with.
+  serviceAccount:
+    annotations: {}
   # A source reads this release's Kubernetes-provider SecretStore unless it names a store that
   # already exists (these charts create none but their own): that is how a value comes from Secret
   # Manager, Vault or any other ESO provider.
@@ -435,6 +438,8 @@ dependencies:
   # == External PostgreSQL ==
   # A server outside this release (RDS, Cloud SQL, on-prem). Exclusive with mongodb and postgresql.
   # Requires Core with the PostgreSQL spelling (ArmoniK.Core#1302).
+  # credentials and ca go through External Secrets. Without it, leave both empty and set
+  # global.armonik.database (armonik-common/values.yaml).
   externalPostgresql:
     enabled: false
     host: ""  # required when externalPostgresql.enabled

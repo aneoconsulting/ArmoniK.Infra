@@ -15,9 +15,10 @@
     (list $partitionName $partition | include "armonik.compute.confHelper" | fromYaml)
     $partition.conf
   | include "armonik.conf.merge" | fromYaml -}}
-{{/* Agent adds the core (credentials) and polling layers. */}}
+{{/* Agent adds the core and polling layers, and the database credentials when core cannot carry them. */}}
 {{- $agentConf := list
   (list $partitionName $partition | include "armonik.compute.agent.confHelper" | fromYaml)
+  (include "armonik.conf.database" $ | fromYaml)
   $agent.conf
   $commonConf
 | include "armonik.conf.merge" | fromYaml -}}

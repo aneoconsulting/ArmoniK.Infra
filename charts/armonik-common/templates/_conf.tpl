@@ -438,6 +438,32 @@ armonik.conf.mountPath and its mode to "0444". Idempotent on plain strings.
   {{- $conf | toYaml -}}
 {{- end -}}
 
+{{/*
+Conf of global.armonik.database: PostgreSQL credentials and CA read straight from their Secret, for the
+containers that also consume the core layer. Never the worker's, which runs user code. Empty when
+External Secrets is available, the core layer then carrying them. The CA file is the one
+PostgreSQL__CAFile names (postgresql- prefix of armonik.postgresqlConnection.conf).
+
+# Usage
+
+{{ include "armonik.conf.database" $ | fromYaml }}
+*/}}
+{{- define "armonik.conf.database" -}}
+  {{- $ops := include "armonik.operators" . | fromYaml -}}
+  {{- $db := list .Values "global" "armonik" "database" | include "armonik.utils.index" | fromYaml -}}
+  {{- if and $db.existingSecret (not $ops.externalSecrets.available) -}}
+    {{- $secret := tpl $db.existingSecret . -}}
+    {{- $conf := dict "envFromSecret" (dict
+          "PostgreSQL__User" (dict "secret" $secret "field" ($db.usernameField | default "username"))
+          "PostgreSQL__Password" (dict "secret" $secret "field" ($db.passwordField | default "password"))) -}}
+    {{- with $db.caSecret -}}
+      {{- $items := dict "postgresql-ca.crt" (dict "field" ($db.caField | default "ca.crt")) -}}
+      {{- $_ := dict "secret" (tpl . $) "items" $items | list | set $conf "mountSecret" -}}
+    {{- end -}}
+    {{- $conf | toYaml -}}
+  {{- end -}}
+{{- end -}}
+
 {{/* Container env entries: env literals, then envFromConfigmap and envFromSecret key references. */}}
 {{- define "armonik.conf.generateEnv" }}
 {{- range $name, $value := .env }}

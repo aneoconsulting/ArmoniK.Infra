@@ -62,6 +62,18 @@ global:
         # -- issuerRef.group.
         # @default -- `cert-manager.io`
         group:
+    # PostgreSQL credentials read straight from a Secret of the release namespace, created outside the
+    # charts. Only without External Secrets (operators.externalSecrets.available=false), and with
+    # dependencies.externalPostgresql, which holds the rest of the connection.
+    database:
+      # -- Secret holding the user and password (tpl-rendered).
+      existingSecret: ""
+      usernameField: username
+      passwordField: password
+      # -- Secret holding the CA of the server certificate (tpl-rendered), required with
+      # `dependencies.externalPostgresql.ssl`. It may be existingSecret.
+      caSecret: ""
+      caField: ca.crt
     monitoring:
       # -- Prometheus for the Grafana datasource and PromQL KEDA triggers. Derives
       # (`armonik.monitoring.prometheusUrl.default`) only where this release installs

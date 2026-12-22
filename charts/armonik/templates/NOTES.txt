@@ -114,6 +114,14 @@ ArmoniK release in namespace {{ .Release.Namespace }} must rename it, identicall
 dependencies.mongodb-exporter.existingSecret.name and dependencies.mongodb-exporter.volumes[0].secret.secretName.
 {{- end }}
 
+{{- $ops := include "armonik.operators" $ | fromYaml }}
+{{- $database := list .Values "global" "armonik" "database" "existingSecret" | include "armonik.utils.index" }}
+{{- if $database }}
+
+The pods read the PostgreSQL credentials straight from Secret {{ tpl $database $ }}: a standalone plane
+needs the same global.armonik.database block, in a values file.
+{{- end }}
+
 Standalone planes assume the operators listed above are already in the cluster
 (global.armonik.operators.<op>.available defaults to true). Pass
 --set global.armonik.operators.<op>.available=false for each one NOT installed.
@@ -158,8 +166,9 @@ To add a standalone control-plane (with optional external partitions):
 UNINSTALLING (full procedure and recovery steps: charts/uninstall.md)
 
 {{- /* CR types that are Helm hooks, i.e. whose operator this release installs (charts/uninstall.md). */}}
-{{- $ops := include "armonik.operators" $ | fromYaml }}
 {{- $drain := list }}
+{{- $availableAny := false }}
+{{- range $op, $cfg := $ops }}{{ if $cfg.available }}{{ $availableAny = true }}{{ end }}{{ end }}
 {{- if $ops.keda.deploy }}{{ $drain = append $drain "scaledobjects.keda.sh" }}{{ end }}
 {{- if $ops.externalSecrets.deploy }}{{ $drain = concat $drain (list "externalsecrets.external-secrets.io" "secretstores.external-secrets.io") }}{{ end }}
 {{- if $ops.certManager.deploy }}{{ $drain = concat $drain (list "certificates.cert-manager.io" "issuers.cert-manager.io") }}{{ end }}
@@ -177,6 +186,12 @@ in Terminating on orphaned resources no controller can finalize:
 
 Deleting the ExternalSecrets also removes the conf Secrets they own, and deleting the Certificates the
 TLS Secrets they own.
+{{- else if not $availableAny }}
+This release uses no operator, custom resource or Helm hook, so a plain uninstall is complete:
+
+     helm uninstall {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+The Secrets you created for it (database, certificates) and the data of the external backends stay.
 {{- else }}
 Every operator comes from another release, so no custom resource is a Helm hook and a plain uninstall
 is complete:
@@ -187,6 +202,7 @@ Uninstall the operators release only AFTER this one: its CRDs are cluster-scoped
 cascade-deletes the custom resources of every ArmoniK release in the cluster.
 {{- end }}
 
+{{- if $availableAny }}
 {{- $managedAny := false }}
 {{- range $op, $cfg := $ops }}{{ if $cfg.deploy }}{{ $managedAny = true }}{{ end }}{{ end }}
 Left behind on purpose: the MongoDB PVCs (dependencies.mongodb.finalizers lacks
@@ -209,3 +225,4 @@ The operator CRDs belong to the operators release; this one leaves them alone.
 {{- end }}
 A reinstall reuses the old MongoDB volume, so partitions of a previous release stay registered in the
 database.
+{{- end }}

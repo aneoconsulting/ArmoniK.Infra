@@ -4,6 +4,7 @@
 {{- $conf := list
     (not $init.enabled | ternary (include "armonik.control.init.confHelper" .) "" | fromYaml)
     (include "armonik.control.confHelper" . | fromYaml)
+    (include "armonik.conf.database" $ | fromYaml)
     .Values.conf
     $deployment.conf
   | include "armonik.conf.merge" | fromYaml -}}

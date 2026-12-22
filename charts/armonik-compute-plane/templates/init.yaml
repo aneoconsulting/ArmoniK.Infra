@@ -1,6 +1,7 @@
 {{- if .Values.init.enabled }}
 {{- $conf := list
     (include "armonik.compute.init.confHelper" $ | fromYaml)
+    (include "armonik.conf.database" $ | fromYaml)
     .Values.conf
     .Values.init.conf
   | include "armonik.conf.merge" | fromYaml -}}

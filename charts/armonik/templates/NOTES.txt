@@ -44,9 +44,8 @@ default, so keep the first two entries:
            - googlecasclusterissuers.cas-issuer.jetstack.io/*
 **********************************************************
 {{- end }}
-{{- $cp := index .Values "compute-plane" }}
 {{- $workerPartitions := list }}
-{{- if and $cp $cp.enabled $cp.partitions }}{{ $workerPartitions = keys $cp.partitions | sortAlpha }}{{ end }}
+{{- with index .Subcharts "compute-plane" }}{{ $workerPartitions = include "armonik.compute.partitions" . | fromYaml | keys | sortAlpha }}{{ end }}
 {{- if gt (len $workerPartitions) 0 }}
 This release deployed {{ len $workerPartitions }} compute-plane partition(s): {{ join ", " $workerPartitions }}.
 {{- else }}

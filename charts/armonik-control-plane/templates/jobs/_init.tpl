@@ -84,3 +84,23 @@ enableServiceLinks: true
 dnsPolicy: ClusterFirst
 restartPolicy: OnFailure
 {{- end -}}
+
+{{/* Init Job pod template, from the patched pod spec. Kubernetes adds the job-name labels itself. */}}
+{{- define "armonik.control.init.podTemplate" -}}
+{{- $init := .root.Values.init -}}
+metadata:
+  creationTimestamp: null
+  labels:
+    app.kubernetes.io/component: init
+    app.kubernetes.io/part-of: control-plane
+    {{- include "armonik.labels" (list .root .image) | nindent 4 }}
+    {{- with $init.podLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $init.podAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  name: init
+spec: {{- .podSpec | nindent 2 }}
+{{- end -}}

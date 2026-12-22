@@ -30,6 +30,22 @@ Fully qualified app name, truncated to 63 chars (DNS label): fullnameOverride, e
 {{- end }}
 
 {{/*
+Name of a plain Job: <fullname>-<suffix>-<hash of its pod template>, at most 63 characters. A Job's pod
+template is immutable: under a fixed name, an upgrade changing it fails while the previous Job exists.
+Here it creates another Job and removes the previous one. The template must render the same every time,
+so without random values.
+
+# Usage
+
+{{ list $ "init" $podTemplate | include "armonik.jobName" }}
+*/}}
+{{- define "armonik.jobName" -}}
+  {{- $end := printf "-%s-%s" (index . 1) (index . 2 | sha256sum | trunc 8) -}}
+  {{- $fullname := include "armonik.fullname" (index . 0) -}}
+  {{- printf "%s%s" ($fullname | trunc (sub 63 (len $end) | int) | trimSuffix "-") $end -}}
+{{- end }}
+
+{{/*
 <chart>-<version> for the helm.sh/chart label.
 */}}
 {{- define "armonik.chart" -}}

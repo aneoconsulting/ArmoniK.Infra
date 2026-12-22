@@ -193,7 +193,7 @@ priorityClassName: {{ . | quote }}
 securityContext:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-terminationGracePeriodSeconds: {{ $partition.terminationGracePeriodSeconds }}
+terminationGracePeriodSeconds: {{ (list .name $partition | include "armonik.compute.drain" | fromYaml).terminationGracePeriodSeconds }}
 shareProcessNamespace: {{ $root.Values.shareProcessNamespace }}
 enableServiceLinks: true
 {{- with list $partition.imagePullSecrets $root.Values.imagePullSecrets $global.imagePullSecrets | include "armonik.imagePullSecrets" }}

@@ -209,6 +209,7 @@ partitionCommon:
         type: RuntimeDefault
     enableServiceLinks: true
     messageBatchSize: 1
+    # Time a running task gets after SIGTERM, before the agent returns it to the queue. See drainSeconds.
     graceDelay: "00:00:15"
     # On top of partitionCommon.conf: core (credentials) and polling layers, env and mounts.
     conf:
@@ -233,6 +234,10 @@ partitionCommon:
   priorityClassName: ""
   imagePullSecrets: []
   terminationGracePeriodSeconds: 30
+  # -- Seconds a running task gets to finish once the pod is asked to stop, replacing both
+  # agent.graceDelay and terminationGracePeriodSeconds: the first becomes this value, the second
+  # 2 * drainSeconds + 10. 50 fits a spot node's 2 minutes.
+  drainSeconds:
   # -- Extra containers, after the agent. Like the agent, they stop before the worker and fluent-bit.
   extraContainers: []
   # -- Extra init containers, between the fluent-bit sidecar and the worker. A restartable one

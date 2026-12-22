@@ -32,6 +32,26 @@ env:
 {{- end }}
 {{- end -}}
 
+{{/*
+Shutdown delays of a partition, {graceDelay, terminationGracePeriodSeconds}: its own two values, else
+both from drainSeconds. After SIGTERM the agent returns its task at GraceDelay and its host gives up at
+twice that; the 10 s on top leave the sidecars time to stop.
+*/}}
+{{- define "armonik.compute.drain" -}}
+  {{- $partitionName := index . 0 -}}
+  {{- $partition := index . 1 -}}
+  {{- if kindIs "invalid" $partition.drainSeconds -}}
+    {{- dict "graceDelay" $partition.agent.graceDelay "terminationGracePeriodSeconds" $partition.terminationGracePeriodSeconds | toYaml -}}
+  {{- else -}}
+    {{- $drain := int $partition.drainSeconds -}}
+    {{- if or (ne (toString $drain) (toString $partition.drainSeconds)) (lt $drain 1) (ge $drain 86400) -}}
+      {{- printf "partition %q: drainSeconds must be a whole number of seconds between 1 and 86399, got %v" $partitionName $partition.drainSeconds | fail -}}
+    {{- end -}}
+    {{- $graceDelay := printf "%02d:%02d:%02d" (div $drain 3600) (mod (div $drain 60) 60) (mod $drain 60) -}}
+    {{- dict "graceDelay" $graceDelay "terminationGracePeriodSeconds" (mul $drain 2 | add 10) | toYaml -}}
+  {{- end -}}
+{{- end -}}
+
 {{/* Agent-only conf: partition id, message batch, grace delay and worker readiness checks. */}}
 {{- define "armonik.compute.agent.confHelper" -}}
 {{- $partitionName := index . 0 -}}
@@ -42,7 +62,7 @@ env:
   ComputePlane__MessageBatchSize: {{ $partition.agent.messageBatchSize | quote }}
   InitWorker__WorkerCheckRetries: {{ $partition.worker.checkRetries | quote }}
   InitWorker__WorkerCheckDelay: {{ $partition.worker.checkDelay | quote }}
-  Pollster__GraceDelay: {{ $partition.agent.graceDelay | quote }}
+  Pollster__GraceDelay: {{ (include "armonik.compute.drain" . | fromYaml).graceDelay | quote }}
 {{- end -}}
 
 {{/* Worker-only conf: none, the hook keeping the worker builder parallel to the agent's. */}}

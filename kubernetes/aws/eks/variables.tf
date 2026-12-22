@@ -149,6 +149,20 @@ variable "vpc_pods_subnet_ids" {
   type        = list(string)
 }
 
+variable "vpc_cni_enabled" {
+  description = "Install the VPC CNI add-on. False when another CNI gives the pods their network, such as Cilium in ENI mode (kubernetes/aws/cilium), installed before the nodes become Ready. Only for a new cluster: switching it on a running one leaves the pods of the existing nodes without network"
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "kube_proxy_enabled" {
+  description = "Install the kube-proxy add-on. False when the CNI replaces it, such as Cilium with kubeProxyReplacement"
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "vpc_cni_custom_networking" {
   description = "Whether pods take their IPs from vpc_pods_subnet_ids (VPC CNI custom networking) instead of the node subnets. Switching it on an existing cluster only applies to nodes created afterwards"
   type        = bool

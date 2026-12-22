@@ -33,6 +33,13 @@ variable "public_subnets" {
   default     = []
 }
 
+variable "enable_flow_logs" {
+  description = "Capture the traffic of the VPC in CloudWatch flow logs, billed per GB ingested. The other flow_log_* variables are ignored without it"
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "flow_log_cloudwatch_log_group_kms_key_id" {
   description = "ARN of the KMS to encrypt/decrypt VPC flow logs"
   type        = string

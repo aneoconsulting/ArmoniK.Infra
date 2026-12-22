@@ -32,11 +32,11 @@ module "vpc" {
   enable_nat_gateway = local.enable_external_access
   single_nat_gateway = local.enable_external_access
   # Cloudwatch log group and IAM role will be created
-  enable_flow_log                                 = true
+  enable_flow_log                                 = var.enable_flow_logs
   flow_log_destination_type                       = "cloud-watch-logs"
   flow_log_file_format                            = var.flow_log_file_format
-  create_flow_log_cloudwatch_log_group            = true
-  create_flow_log_cloudwatch_iam_role             = true
+  create_flow_log_cloudwatch_log_group            = var.enable_flow_logs
+  create_flow_log_cloudwatch_iam_role             = var.enable_flow_logs
   vpc_flow_log_iam_role_path                      = var.vpc_flow_log_iam_role_path
   flow_log_max_aggregation_interval               = var.flow_log_max_aggregation_interval
   flow_log_cloudwatch_log_group_name_prefix       = "/aws/${var.name}-vpc-flow-logs/"

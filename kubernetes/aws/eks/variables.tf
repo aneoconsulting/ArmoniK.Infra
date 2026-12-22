@@ -1,7 +1,8 @@
 # Profile
 variable "profile" {
-  description = "Profile of AWS credentials to deploy Terraform sources"
+  description = "Profile of AWS credentials to deploy Terraform sources, null for the credentials of the environment"
   type        = string
+  default     = null
 }
 
 # Kubeconfig file path

@@ -55,7 +55,7 @@ locals {
       before_compute              = true
       resolve_conflicts_on_create = "OVERWRITE"
     }
-    } : {}, {
+    } : {}, var.vpc_cni_enabled ? {
     vpc-cni = {
       before_compute              = true
       resolve_conflicts_on_create = "OVERWRITE"
@@ -74,6 +74,7 @@ locals {
         }
       }))
     }
+    } : {}, var.kube_proxy_enabled ? {
     # EKS no longer installs kube-proxy with the cluster (bootstrap_self_managed_addons = false in EKS module v21): a
     # node joining before it has no Service routing, and pods already pending there, such as KEDA and metrics-server,
     # crash until it comes. coredns stays after compute, a Deployment add-on not becoming active without nodes.
@@ -81,6 +82,7 @@ locals {
       before_compute              = true
       resolve_conflicts_on_create = "OVERWRITE"
     }
+    } : {}, {
     coredns = {
       resolve_conflicts_on_create = "OVERWRITE"
       configuration_values = jsonencode({
@@ -125,6 +127,10 @@ resource "null_resource" "inputs_guard" {
     precondition {
       condition     = !var.vpc_cni_custom_networking || length(var.vpc_pods_subnet_ids) > 0
       error_message = "vpc_cni_custom_networking requires vpc_pods_subnet_ids."
+    }
+    precondition {
+      condition     = var.vpc_cni_enabled || !var.vpc_cni_custom_networking
+      error_message = "vpc_cni_custom_networking requires vpc_cni_enabled."
     }
     precondition {
       condition     = var.cluster_create_kms_key || can(coalesce(var.cluster_encryption_config))

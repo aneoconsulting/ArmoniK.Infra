@@ -8,10 +8,11 @@
 {{- $image := list . "init.image" .Values.init.image .Values.partitionCommon.agent.image | include "armonik.utils.imageConf" | fromYaml }}
 {{- $ctx := dict "root" $ "conf" $conf "image" $image -}}
 {{- $podSpec := list (include "armonik.compute.init.podSpec" $ctx) .Values.init.podSpecPatch "init.podSpecPatch" | include "armonik.utils.patch" -}}
+{{- $podTemplate := dict "root" $ "image" $image "podSpec" $podSpec | include "armonik.compute.init.podTemplate" -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "armonik.fullname" . | printf "%s-init" | trunc 63 | trimSuffix "-" | quote }}
+  name: {{ list $ "init" $podTemplate | include "armonik.jobName" | quote }}
   namespace: {{ include "armonik.namespace" . }}
   labels:
     app.kubernetes.io/component: init
@@ -25,21 +26,5 @@ spec:
   manualSelector: false
   parallelism: 1
   suspend: false
-  template:
-    metadata:
-      creationTimestamp: null
-      labels:
-        job-name: {{ include "armonik.fullname" . | printf "%s-init" | trunc 63 | trimSuffix "-" | quote }}
-        app.kubernetes.io/component: init
-        app.kubernetes.io/part-of: compute-plane
-        {{- include "armonik.labels" (list $ $image) | nindent 8 }}
-        {{- with .Values.init.podLabels }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
-      {{- with .Values.init.podAnnotations }}
-      annotations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      name: init
-    spec: {{- $podSpec | nindent 6 }}
+  template: {{- $podTemplate | nindent 4 }}
 {{- end }}

@@ -1,0 +1,23 @@
+suite: init Job name
+templates:
+  - jobs/init.yaml
+release:
+  name: t
+set:
+  init.enabled: true
+  init.image.tag: "1"
+tests:
+  - it: ends with a hash of the pod template
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: '^t-[a-z-]+-init-[0-9a-f]{8}$'
+      - notExists:
+          path: spec.template.metadata.labels["job-name"]
+  - it: fits in 63 characters and keeps the hash
+    set:
+      fullnameOverride: a123456789-123456789-123456789-123456789-123456789-123456789-123
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: '^a123456789-123456789-123456789-123456789-12345678-init-[0-9a-f]{8}$'

@@ -21,6 +21,10 @@ metadata:
   namespace: {{ include "armonik.namespace" $ | quote }}
   labels:
     {{- include "armonik.labels" (list $ $image) | nindent 4 }}
+  {{- with list $pdc "serviceAccount" "annotations" | include "armonik.utils.index" }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 ---
 {{/* get/patch pods only. */}}
 apiVersion: rbac.authorization.k8s.io/v1

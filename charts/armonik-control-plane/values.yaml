@@ -299,6 +299,9 @@ podDeletionCost:
   conf:
     envSecret:
       - '{{ list "pdc" . | include "armonik.conf.secretName" }}'
+  # Its own ServiceAccount, always created.
+  serviceAccount:
+    annotations: {}
   # URL of the Prometheus endpoint. Default: read from the pdc layer above.
   prometheusUrl:
   # Name of the metrics that will be read from Prometheus.

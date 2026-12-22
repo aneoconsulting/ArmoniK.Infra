@@ -1,0 +1,141 @@
+{{- /* The custom resources whose operator this release installs are hooks, which helm uninstall leaves behind, and the
+       operators go down in that same uninstall: delete them first, while the operators still clear their finalizers
+       (charts/uninstall.md). */ -}}
+{{- $v := .Values.uninstallCleanup | default dict }}
+{{- $types := include "armonik.uninstall.types" $ | fromYamlArray }}
+{{- if and $v.enabled $types }}
+{{- $image := list $ "uninstallCleanup.image" $v.image | include "armonik.utils.imageConf" | fromYaml }}
+{{- $name := printf "%s-uninstall" .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- $namespaces := list .Release.Namespace (include "armonik.namespace" $) (list .Values "ingress" "namespaceOverride" | include "armonik.utils.index") | compact | uniq | sortAlpha }}
+{{- $groups := dict }}
+{{- range $types }}
+  {{- $parts := regexSplit "\\." . 2 }}
+  {{- $_ := index $groups (last $parts) | default list | concat (list (first $parts)) | set $groups (last $parts) }}
+{{- end }}
+{{- /* Hooks too, and not release resources: an uninstall that is run again finds those already deleted. */}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  annotations:
+    "helm.sh/hook": pre-delete
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  labels:
+    {{- include "armonik.labels" (list $ $image) | nindent 4 }}
+{{- range $namespace := $namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $namespace | quote }}
+  annotations:
+    "helm.sh/hook": pre-delete
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  labels:
+    {{- include "armonik.labels" (list $ $image) | nindent 4 }}
+rules:
+  {{- range $group, $resources := $groups }}
+  - apiGroups: [{{ $group | quote }}]
+    resources: {{ $resources | sortAlpha | toJson }}
+    verbs: ["get", "list", "watch", "delete"]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $namespace | quote }}
+  annotations:
+    "helm.sh/hook": pre-delete
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  labels:
+    {{- include "armonik.labels" (list $ $image) | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name | quote }}
+    namespace: {{ $.Release.Namespace | quote }}
+roleRef:
+  kind: Role
+  name: {{ $name | quote }}
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  annotations:
+    "helm.sh/hook": pre-delete
+    "helm.sh/hook-weight": "0"
+    # Kept on failure, for its logs
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  labels:
+    app.kubernetes.io/component: uninstall
+    {{- include "armonik.labels" (list $ $image) | nindent 4 }}
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: {{ $v.activeDeadlineSeconds | int }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: uninstall
+        {{- include "armonik.labels" (list $ $image) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name | quote }}
+      restartPolicy: Never
+      {{- with list $v.imagePullSecrets (.Values.global | default dict).imagePullSecrets | include "armonik.imagePullSecrets" }}
+      imagePullSecrets: {{- . | nindent 8 }}
+      {{- end }}
+      {{- with $v.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.podSecurityContext }}
+      securityContext: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: cleanup
+          image: {{ $image.fullname | quote }}
+          {{- with $image.pullPolicy }}
+          imagePullPolicy: {{ . | quote }}
+          {{- end }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              served=$(kubectl api-resources --cached=false -o name || true)
+              [ -n "$served" ] || { echo "cannot list the resource types of the cluster" >&2; exit 1; }
+              for type in {{ join " " $types }}; do
+                # Gone already when the uninstall is run again
+                echo "$served" | grep -Fqx "$type" || { echo "$type: not in the cluster, skipped"; continue; }
+                for namespace in {{ join " " $namespaces }}; do
+                  kubectl delete "$type" -n "$namespace" -l "app.kubernetes.io/instance=$RELEASE" --ignore-not-found --timeout={{ $v.timeout }}
+                done
+              done
+          env:
+            - name: RELEASE
+              value: {{ .Release.Name | quote }}
+            # Discovery cache of kubectl
+            - name: HOME
+              value: /tmp
+          {{- with $v.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $v.securityContext }}
+          securityContext: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

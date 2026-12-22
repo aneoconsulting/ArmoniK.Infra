@@ -13,3 +13,22 @@ fluentBit: {{ include "armonik.utils.index" (list .Values "dependencies" "fluent
 seq: {{ include "armonik.utils.index" (list .Values "dependencies" "seq" "enabled") | empty | not }}
 {{- /* Operators are not listed here: see the armonik.operators helper. */}}
 {{- end }}
+
+{{/*
+Types of the custom resources that are Helm hooks, their operator being installed by this release, as a
+YAML array in deletion order. Read by uninstall-cleanup.yaml and NOTES.txt.
+*/}}
+{{- define "armonik.uninstall.types" -}}
+{{- $ops := include "armonik.operators" $ | fromYaml -}}
+{{- $types := list -}}
+{{- if $ops.keda.deploy -}}
+  {{- $types = append $types "scaledobjects.keda.sh" -}}
+{{- end -}}
+{{- if $ops.externalSecrets.deploy -}}
+  {{- $types = concat $types (list "externalsecrets.external-secrets.io" "secretstores.external-secrets.io") -}}
+{{- end -}}
+{{- if $ops.certManager.deploy -}}
+  {{- $types = concat $types (list "certificates.cert-manager.io" "issuers.cert-manager.io") -}}
+{{- end -}}
+{{- toYaml $types -}}
+{{- end -}}

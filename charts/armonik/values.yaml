@@ -753,6 +753,41 @@ dependencies:
     kmsKeyId: ""
 
 
+# ==== Uninstall ====
+# pre-delete Job deleting the custom resources of the operators this release installs, while they still
+# run: helm uninstall alone leaves these behind and their CRDs hang (charts/uninstall.md). Not rendered
+# when every operator comes from another release.
+uninstallCleanup:
+  enabled: true
+  # Any image with kubectl, sh and grep.
+  image:
+    registry: docker.io
+    repository: alpine/kubectl
+    tag: "1.38.0"
+    pullPolicy: IfNotPresent
+  # Wait for the deletion of each type, a kubectl duration.
+  timeout: 60s
+  # Of the whole Job. Keep it under the --timeout of helm uninstall (5m by default).
+  activeDeadlineSeconds: 240
+  imagePullSecrets: []
+  nodeSelector: {}
+  tolerations: []
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+
 # ==== Network policies ====
 # The umbrella's own NetworkPolicies (templates/networkpolicies/): the control and compute planes,
 # the egress of nginx, fluent-bit and KEDA, then MongoDB, Redis, ActiveMQ and mongodb-exporter.

@@ -4,6 +4,6 @@ resource "null_resource" "update_kubeconfig" {
     cluster_arn = module.eks.cluster_arn
   }
   provisioner "local-exec" {
-    command = "aws --profile ${var.profile} eks update-kubeconfig --region ${local.region} --name ${module.eks.cluster_name} --kubeconfig ${local.kubeconfig_output_path}"
+    command = "aws ${var.profile == null ? "" : "--profile ${var.profile} "}eks update-kubeconfig --region ${local.region} --name ${module.eks.cluster_name} --kubeconfig ${local.kubeconfig_output_path}"
   }
 }

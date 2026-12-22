@@ -31,7 +31,7 @@ tests:
               available: false
     asserts:
       - failedTemplate:
-          errorPattern: "envSecret and envFromSecret require ExternalSecretsOperator"
+          errorPattern: "dependencies.mongodb needs External Secrets"
   - it: pulls the built-in cert-manager startupapicheck ahead of the shared Issuer and onto upgrades too
     template: charts/operators/charts/cert-manager/templates/startupapicheck-job.yaml
     set:

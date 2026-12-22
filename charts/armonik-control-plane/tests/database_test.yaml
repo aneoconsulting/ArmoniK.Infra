@@ -1,0 +1,31 @@
+suite: global.armonik.database on a standalone release
+release:
+  name: t
+templates:
+  - deployments/control-plane.yaml
+  - deployments/metrics-exporter.yaml
+  - jobs/init.yaml
+set:
+  init.enabled: true
+  global.armonik.database:
+    existingSecret: my-db
+tests:
+  - it: is ignored when External Secrets is available, the core layer carrying the credentials
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: PostgreSQL__Password
+  - it: reads the credentials from the Secret without External Secrets
+    set:
+      global.armonik.operators.externalSecrets.available: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PostgreSQL__Password
+            valueFrom:
+              secretKeyRef:
+                name: my-db
+                key: password

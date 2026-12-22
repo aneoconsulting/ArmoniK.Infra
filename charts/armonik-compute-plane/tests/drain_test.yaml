@@ -1,0 +1,42 @@
+suite: partition shutdown delays
+templates:
+  - deployment.yaml
+values:
+  - ../ci/keda-off-values.yaml
+release:
+  name: t
+tests:
+  - it: keeps the two delays apart by default
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Pollster__GraceDelay
+            value: "00:00:15"
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 30
+  - it: derives both from drainSeconds, the pod outliving twice the grace delay
+    set:
+      partitionCommon.drainSeconds: 3700
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: Pollster__GraceDelay
+            value: "01:01:40"
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 7410
+  - it: refuses a drainSeconds that is not a positive whole number
+    set:
+      partitionCommon.drainSeconds: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "drainSeconds must be a whole number of seconds"
+  - it: refuses a fractional drainSeconds
+    set:
+      partitionCommon.drainSeconds: 1.5
+    asserts:
+      - failedTemplate:
+          errorPattern: "drainSeconds must be a whole number of seconds"

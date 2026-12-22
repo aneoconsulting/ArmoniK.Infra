@@ -1,0 +1,267 @@
+suite: operator-free profile, credentials read straight from their Secrets
+# 0 CRD, 0 hook and 0 operator resource are checked on the whole render in test/matrix.sh.
+release:
+  name: t
+  namespace: rel
+values:
+  - ../ci/operator-free-values.yaml
+templates:
+  - secrets/conf-secrets.yaml
+  - secrets/conf-mounts.yaml
+  - secrets/secret-store.yaml
+  - validate.yaml
+  - charts/control-plane/templates/deployments/control-plane.yaml
+  - charts/control-plane/templates/deployments/metrics-exporter.yaml
+  - charts/control-plane/templates/deployments/pod-deletion-cost.yaml
+  - charts/control-plane/templates/jobs/init.yaml
+  - charts/control-plane/templates/serviceaccount.yaml
+  - charts/compute-plane/templates/deployment.yaml
+  - charts/compute-plane/templates/init.yaml
+  - charts/compute-plane/templates/serviceaccount.yaml
+  - charts/ingress/templates/armonik-nginx-conf.yaml
+  - charts/ingress/templates/deployments/nginx.yaml
+tests:
+  - it: keeps the core layer a plain Secret holding the connection and no credential
+    template: secrets/conf-secrets.yaml
+    documentSelector:
+      path: metadata.name
+      value: t-conf-core
+    asserts:
+      - isKind:
+          of: Secret
+      - equal:
+          path: stringData.PostgreSQL__Host
+          value: armonik.cluster-example.eu-west-1.rds.amazonaws.com
+      - equal:
+          path: stringData.PostgreSQL__CAFile
+          value: /mounts/postgresql-ca.crt
+      - notExists:
+          path: stringData.PostgreSQL__User
+      - notExists:
+          path: stringData.PostgreSQL__Password
+  - it: gives the credentials and the CA to every container that connects to the database
+    templates:
+      - charts/control-plane/templates/deployments/control-plane.yaml
+      - charts/control-plane/templates/deployments/metrics-exporter.yaml
+      - charts/control-plane/templates/jobs/init.yaml
+      - charts/compute-plane/templates/deployment.yaml
+      - charts/compute-plane/templates/init.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PostgreSQL__User
+            valueFrom:
+              secretKeyRef:
+                name: armonik-database
+                key: username
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PostgreSQL__Password
+            valueFrom:
+              secretKeyRef:
+                name: armonik-database
+                key: password
+      - contains:
+          path: spec.template.spec.volumes[0].projected.sources
+          content:
+            secret:
+              name: armonik-database-ca
+              optional: false
+              items:
+                - key: ca.crt
+                  path: postgresql-ca.crt
+  - it: gives the worker neither the credentials, nor the CA, nor the core layer
+    template: charts/compute-plane/templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: worker
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 1
+      - notContains:
+          path: spec.template.spec.initContainers[0].env
+          any: true
+          content:
+            name: PostgreSQL__User
+      - notContains:
+          path: spec.template.spec.initContainers[0].env
+          any: true
+          content:
+            name: PostgreSQL__Password
+      - notContains:
+          path: spec.template.spec.initContainers[0].envFrom
+          content:
+            secretRef:
+              name: t-conf-core
+              optional: false
+      # volumes[0] is the agent's, holding the CA; volumes[1] the worker's own
+      - equal:
+          path: spec.template.spec.volumes[1].projected.sources
+          value:
+            - secret:
+                name: t-conf-worker-mount
+                optional: false
+            - secret:
+                name: t-conf-log-mount
+                optional: false
+            - secret:
+                name: t-conf-compute-mount
+                optional: false
+      - lengthEqual:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          count: 2
+  - it: renders the release-derived name and the custom keys of the database Secret
+    template: charts/control-plane/templates/deployments/control-plane.yaml
+    set:
+      global.armonik.database:
+        existingSecret: "{{ .Release.Name }}-db"
+        usernameField: login
+        passwordField: pass
+        caSecret: "{{ .Release.Name }}-db"
+        caField: root.pem
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PostgreSQL__User
+            valueFrom:
+              secretKeyRef:
+                name: t-db
+                key: login
+      - contains:
+          path: spec.template.spec.volumes[0].projected.sources
+          content:
+            secret:
+              name: t-db
+              optional: false
+              items:
+                - key: root.pem
+                  path: postgresql-ca.crt
+  - it: renders no pod-deletion-cost controller and no store
+    templates:
+      - charts/control-plane/templates/deployments/pod-deletion-cost.yaml
+      - secrets/secret-store.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: deploys the example partition only, at a fixed size
+    template: charts/compute-plane/templates/deployment.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: t-compute-plane-my-partition
+      - equal:
+          path: spec.replicas
+          value: 2
+  - it: annotates the ServiceAccounts with the cloud identity
+    templates:
+      - charts/control-plane/templates/serviceaccount.yaml
+      - charts/compute-plane/templates/serviceaccount.yaml
+    asserts:
+      - matchRegex:
+          path: metadata.annotations["eks.amazonaws.com/role-arn"]
+          pattern: '^arn:aws:iam::'
+  - it: points nginx at the control plane without the URLs Secret
+    template: charts/ingress/templates/armonik-nginx-conf.yaml
+    asserts:
+      - isKind:
+          of: Secret
+      - matchRegex:
+          path: stringData["armonik.conf"]
+          pattern: 'server "t-control-plane\.rel\.svc\.cluster\.local:1080" resolve;'
+  - it: fails when the ingress guesses the wrong control plane address
+    template: validate.yaml
+    set:
+      control-plane.service.serviceType: ClusterIP
+    asserts:
+      - failedTemplate:
+          errorPattern: 'set ingress.control_plane_url to "t-control-plane.rel.svc.cluster.local:5001"'
+  - it: fails without a database Secret
+    template: secrets/conf-secrets.yaml
+    set:
+      global.armonik.database.existingSecret: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "global.armonik.database.existingSecret is required"
+  - it: fails with TLS and no CA Secret
+    template: secrets/conf-secrets.yaml
+    set:
+      global.armonik.database.caSecret: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "global.armonik.database.caSecret is required"
+  - it: needs no CA Secret without TLS
+    template: secrets/conf-secrets.yaml
+    set:
+      global.armonik.database.caSecret: ""
+      dependencies.externalPostgresql.ssl: false
+    documentSelector:
+      path: metadata.name
+      value: t-conf-core
+    asserts:
+      - notExists:
+          path: stringData.PostgreSQL__CAFile
+  - it: refuses the credentials block, a store's or another namespace's included
+    template: secrets/conf-secrets.yaml
+    set:
+      dependencies.externalPostgresql.credentials:
+        secret: rds-master
+        storeName: aws-secrets-manager
+    asserts:
+      - failedTemplate:
+          errorPattern: "dependencies.externalPostgresql.credentials needs External Secrets.*global.armonik.database"
+  - it: refuses the database block when External Secrets is available
+    template: validate.yaml
+    set:
+      global.armonik.operators.externalSecrets.available: true
+      dependencies.externalPostgresql.credentials.secret: rds-master
+      dependencies.externalPostgresql.ca.secret: rds-ca
+    asserts:
+      - failedTemplate:
+          errorPattern: "global.armonik.database is only read when"
+  - it: refuses static S3 credentials
+    template: secrets/conf-secrets.yaml
+    set:
+      dependencies.s3.credentials.secret: s3-keys
+    asserts:
+      - failedTemplate:
+          errorPattern: "dependencies.s3.credentials needs External Secrets"
+  - it: refuses an in-cluster backend whose credentials go through External Secrets
+    template: secrets/conf-secrets.yaml
+    set:
+      dependencies.s3.enabled: false
+      dependencies.redis.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "dependencies.redis needs External Secrets"
+  - it: refuses an external store
+    template: secrets/conf-secrets.yaml
+    set:
+      conf.control.envFromSecret.X:
+        secret: s
+        storeName: vault-backend
+    asserts:
+      - failedTemplate:
+          errorPattern: 'conf layer "control", envFromSecret "X": reading store "vault-backend" needs External Secrets'
+  - it: refuses another namespace
+    template: secrets/conf-secrets.yaml
+    set:
+      conf.log.mountSecret:
+        - secret: s
+          namespace: other
+    asserts:
+      - failedTemplate:
+          errorPattern: 'conf layer "log", mountSecret "s": reading namespace "other" needs External Secrets'
+  - it: points a plain Secret reference of a conf layer to the pods' own conf
+    template: secrets/conf-secrets.yaml
+    set:
+      conf.core.envSecret:
+        - my-env
+    asserts:
+      - failedTemplate:
+          errorPattern: 'conf layer "core", envSecret "my-env": .*reference it on the pods instead'

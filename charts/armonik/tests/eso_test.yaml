@@ -261,3 +261,18 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'env "X": field is required unless storeName is set'
+  - it: annotates the ServiceAccount of the release stores
+    values:
+      - ../ci/layered-operators-values.yaml
+    template: secrets/secret-store.yaml
+    set:
+      conf.serviceAccount.annotations:
+        example.com/role: conf
+    documentSelector:
+      path: kind
+      value: ServiceAccount
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/role: conf

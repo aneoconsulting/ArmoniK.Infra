@@ -7,7 +7,7 @@
 {{- $localRequested := hasKey $certManager "provider" }}
 {{- $issuer := list $ $certManager.existingIssuer $issuerName $provider $localRequested | include "armonik.certManager.getIssuer" | fromYaml }}
 {{- if and (not $ops.certManager.available) $issuer.needsLocalIssuer }}
-{{- fail "ingress TLS via cert-manager requires it: set global.armonik.operators.certManager.available=true, set tls.certManager.existingIssuer.enabled=true, set global.armonik.certManager.issuer.enabled=true, or disable tls.certManager and supply the TLS Secret directly." }}
+{{- fail "ingress TLS via cert-manager requires it: set global.armonik.operators.certManager.available=true, set tls.certManager.existingIssuer.enabled=true, set global.armonik.certManager.issuer.enabled=true, or set tls.certManager.enabled=false and tls.existingSecret." }}
 {{- end }}
 {{- if $issuer.needsLocalIssuer }}
 {{- include "armonik.certManager.issuerManifest" (dict

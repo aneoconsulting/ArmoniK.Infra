@@ -6,6 +6,20 @@ Name shared by the nginx conf Secret, its ExternalSecret, and the SecretStore wi
 {{- end -}}
 
 {{/*
+Control-plane address nginx proxies to: control_plane_url, else, for a urlsSecretName that only ESO could
+read, the umbrella's control plane on its default port. The umbrella checks that guess
+(armonik/templates/validate.yaml). Takes the chart's root context.
+*/}}
+{{- define "armonik.ingress.controlPlaneUrl" -}}
+  {{- $ops := include "armonik.operators" . | fromYaml -}}
+  {{- if .Values.control_plane_url -}}
+    {{- .Values.control_plane_url -}}
+  {{- else if and .Values.urlsSecretName (not $ops.externalSecrets.available) -}}
+    {{- printf "%s-control-plane.%s.svc.%s:1080" (include "armonik.controlPlane.source" .) (include "armonik.namespace" .) (include "armonik.clusterDomain" .) -}}
+  {{- end -}}
+{{- end -}}
+
+{{/*
 nginx locations proxying /seq/ to $seq_upstream.
 */}}
 {{- define "armonik.seq.locations" }}
@@ -89,6 +103,7 @@ Usage:
 {{- $lbHost := include "armonik.fullname" $root | printf "%s-load-balancer" | trunc 63 | trimSuffix "-" }}
 {{- $guiHost := include "armonik.fullname" $root | printf "%s-gui" | trunc 63 | trimSuffix "-" }}
 {{- $svcSuffix := printf "%s.svc.%s" (include "armonik.namespace" $root) (include "armonik.clusterDomain" $root) }}
+{{- $controlPlaneUrl := include "armonik.ingress.controlPlaneUrl" $root }}
 {{- $zoneSize := $root.Values.upstreamZoneSize | toString }}
 {{- if not (regexMatch "^[0-9]+[kKmM]?$" $zoneSize) }}
   {{- printf "upstreamZoneSize must be an nginx size (32k, 1m), got %q" $zoneSize | fail }}
@@ -132,9 +147,9 @@ upstream armonik {
     {{- if $root.Values.loadBalancer.enabled }}
     # gRPC through the multi-cluster load balancer
     server {{ $lbHost }}.{{ $svcSuffix }}:{{ $root.Values.loadBalancer.conf.listenPort }} resolve;
-    {{- else if $root.Values.control_plane_url }}
+    {{- else if $controlPlaneUrl }}
     # External control-plane URL
-    server {{ $root.Values.control_plane_url | quote }} resolve;
+    server {{ $controlPlaneUrl | quote }} resolve;
     {{- else if $useEso }}
     server {{`{{ index . "control-plane" | quote }}`}} resolve;
     {{- end }}

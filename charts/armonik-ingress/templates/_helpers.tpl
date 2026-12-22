@@ -53,6 +53,11 @@ without a gateway), else 8080/9080.
 {{- end }}
 {{- end }}
 
+{{/* Secret nginx serves its certificate from: tls.existingSecret, else the one cert-manager writes. */}}
+{{- define "armonik.ingress.tlsSecretName" -}}
+  {{- .Values.tls.existingSecret | default (printf "%s-tls" (include "armonik.fullname" .)) -}}
+{{- end -}}
+
 {{/* Regex alternation of mtls.trustedCommonNames, each quoted as a literal; empty unless mTLS is on. Takes .Values. */}}
 {{- define "armonik.ingress.mtlsCnPattern" -}}
   {{- $mtls := .mtls | default dict -}}

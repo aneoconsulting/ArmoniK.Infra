@@ -54,6 +54,9 @@ podDisruptionBudget:
 nodeSelector: {}
 tolerations: []
 annotations: {}
+# -- Annotations of the nginx pod. nginx loads its certificates at startup only and the chart cannot
+# read an existingSecret: change an annotation here (a checksum of the certificate, say) to roll it.
+podAnnotations: {}
 affinity: {}
 priorityClassName: ""
 # -- nginx pod securityContext, also the gui and load-balancer default. nobody, as nginx shares no file
@@ -122,6 +125,9 @@ upstreamZoneSize: 32k
 
 tls:
   enabled: false
+  # -- Secret of the release namespace holding the server certificate (keys tls.crt and tls.key).
+  # Exclusive with certManager, to be disabled then, and customCert.
+  existingSecret: ""
   certManager:
     enabled: true
     addInjectorAnnotations: true
@@ -233,7 +239,7 @@ loadBalancer:
 # Secret holding the upstream URLs (keys control-plane, grafana, seq), read through ESO: its name in
 # urlsSecretNamespace (default: the release namespace), or its key in urlsSecretStoreName.
 # Empty, or ESO unavailable: the nginx conf is a plain Secret built from control_plane_url,
-# grafana_url and seq_url.
+# grafana_url and seq_url. Without ESO, control_plane_url defaults to the umbrella's control plane.
 #
 # Flipping this on an existing release fails: both modes produce a Secret of the same name, and Helm
 # refuses to adopt one it does not own. Delete the ExternalSecret first (its Secret goes with it),
@@ -252,6 +258,9 @@ urlsSecretVersion: ""
 # ESO sync of the URLs Secret. 1m converges quickly on a fresh install, where the Secret it reads
 # may not exist yet; raise it behind a metered store.
 conf:
+  # Annotations of the ServiceAccount the SecretStore authenticates with.
+  serviceAccount:
+    annotations: {}
   refreshInterval: 1m0s
   # refreshPolicy: Periodic
 

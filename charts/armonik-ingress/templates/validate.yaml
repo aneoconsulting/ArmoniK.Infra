@@ -2,6 +2,20 @@
 {{- fail "Invalid configuration: mTLS requires TLS to be enabled. Please set tls.enabled=true when enabling mTLS." -}}
 {{- end -}}
 
+{{- $tls := .Values.tls | default dict -}}
+{{- if $tls.existingSecret -}}
+  {{- if not $tls.enabled -}}
+    {{- fail "tls.existingSecret is set but tls.enabled is false: nginx would serve plain HTTP. Set tls.enabled=true." -}}
+  {{- end -}}
+  {{- if list $tls "certManager" "enabled" | include "armonik.utils.index" -}}
+    {{- fail "tls.existingSecret and tls.certManager both provide the server certificate: set tls.certManager.enabled=false (it is on by default), or drop tls.existingSecret." -}}
+  {{- end -}}
+  {{- $customCert := $tls.customCert | default dict -}}
+  {{- if or $customCert.certPem $customCert.keyPem -}}
+    {{- fail "tls.existingSecret and tls.customCert both provide the server certificate: keep one." -}}
+  {{- end -}}
+{{- end -}}
+
 {{- if and .Values.gateway.enabled (not .Values.gateway.gatewayClassName) -}}
 {{- fail "Invalid configuration: gateway.enabled=true requires gateway.gatewayClassName to be set. Please specify a valid GatewayClass (e.g. gateway.gatewayClassName=traefik). Run 'kubectl get gatewayclasses.gateway.networking.k8s.io -A' to list available GatewayClasses" -}}
 {{- end -}}

@@ -116,7 +116,7 @@ volumes:
     secret:
       defaultMode: 420
       optional: false
-      secretName: {{ include "armonik.fullname" $root | printf "%s-tls" | quote }}
+      secretName: {{ include "armonik.ingress.tlsSecretName" $root | quote }}
   {{- end }}
   {{- if list $v "mtls" "enabled" | include "armonik.utils.index" }}
   {{- $mtlsCa := $v.mtls.certificationAuthority | default dict }}

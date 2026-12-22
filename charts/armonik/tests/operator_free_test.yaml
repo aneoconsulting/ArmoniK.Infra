@@ -162,6 +162,11 @@ tests:
     templates:
       - charts/control-plane/templates/serviceaccount.yaml
       - charts/compute-plane/templates/serviceaccount.yaml
+    set:
+      control-plane.serviceAccount.annotations:
+        eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/test
+      compute-plane.serviceAccount.annotations:
+        eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/test
     asserts:
       - matchRegex:
           path: metadata.annotations["eks.amazonaws.com/role-arn"]

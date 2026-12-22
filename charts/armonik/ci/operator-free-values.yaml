@@ -1,7 +1,7 @@
 # Operator-free profile: no operator, CRD, custom resource or Helm hook. PostgreSQL, object storage and
 # queue are managed services; the credentials are plain Secrets of the release namespace, created
 # beforehand (charts/user-guide.md, "Without operators"). AWS here, the GCP variant in the comments.
-# Copy it and replace the example.com and 123456789012 placeholders.
+# Copy it and replace the example.com placeholders.
 global:
   armonik:
     operators:
@@ -21,7 +21,7 @@ dependencies:
     enabled: true
     host: armonik.cluster-example.eu-west-1.rds.amazonaws.com
     database: armonik
-  # No credentials on S3 and SQS: the pods use their AWS identity.
+  # No credentials on S3 and SQS: the pods use their AWS identity (EKS Pod Identity or IRSA).
   s3:
     enabled: true
     region: eu-west-1
@@ -29,7 +29,7 @@ dependencies:
   sqs:
     enabled: true
     region: eu-west-1
-    prefix: armonik-
+    prefix: armonik  # queues are named <prefix>-<partition>
   # GCP: replace s3 and sqs with
   # gcs:
   #   enabled: true
@@ -38,7 +38,7 @@ dependencies:
   # pubsub:
   #   enabled: true
   #   projectId: my-project
-  #   prefix: armonik-
+  #   prefix: armonik
   mongodb:
     enabled: false
   mongodb-exporter:
@@ -59,16 +59,20 @@ control-plane:
   # It reads Prometheus.
   podDeletionCost:
     enabled: false
+  # EKS Pod Identity needs no annotation. With IRSA:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/armonik-control-plane
+  # GCP:
+  #   iam.gke.io/gcp-service-account: armonik@my-project.iam.gserviceaccount.com
   serviceAccount:
-    annotations:
-      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/armonik-control-plane
-      # GCP: iam.gke.io/gcp-service-account: armonik@my-project.iam.gserviceaccount.com
+    annotations: {}
 
 compute-plane:
+  # EKS Pod Identity needs no annotation. With IRSA:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/armonik-compute-plane
+  # GCP:
+  #   iam.gke.io/gcp-service-account: armonik@my-project.iam.gserviceaccount.com
   serviceAccount:
-    annotations:
-      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/armonik-compute-plane
-      # GCP: iam.gke.io/gcp-service-account: armonik@my-project.iam.gserviceaccount.com
+    annotations: {}
   partitionCommon:
     # Without KEDA, a fixed number of pods per partition.
     replicas: 2

@@ -165,6 +165,25 @@ helm install armonik ./charts/armonik -n armonik --create-namespace
 
 This is the same procedure the release's own `NOTES.txt` prints for this mode (see [Check and uninstall](#check-and-uninstall) below).
 
+### Without operators
+
+The umbrella also installs with no operator, CRD, custom resource or Helm hook, on managed services: PostgreSQL, S3 or GCS, SQS or Pub/Sub. Start from [`operator-free-values.yaml`](armonik/ci/operator-free-values.yaml) (AWS, with the GCP lines in comments) and replace its placeholders.
+
+Create the Secrets first, in the release namespace:
+
+```bash
+kubectl create secret generic armonik-database -n armonik --from-literal=username=armonik --from-literal=password="$PASSWORD"
+kubectl create secret generic armonik-database-ca -n armonik --from-file=ca.crt=ca.pem
+kubectl create secret tls armonik-ingress-tls -n armonik --cert=tls.crt --key=tls.key
+helm install armonik $REPO/armonik --version $VERSION -n armonik -f operator-free-values.yaml
+```
+
+- The pods read these Secrets directly (`global.armonik.database`, `ingress.tls.existingSecret`); the worker container never gets the database one. Nothing restarts them when a Secret changes: change a pod annotation (`ingress.podAnnotations`, `control-plane.podAnnotations`...) or run `kubectl rollout restart`.
+- The object storage and the queue use the pods' cloud identity, set by the annotations of the two ServiceAccounts. The identity belongs to the pod, so the worker container can use the compute plane's: grant that role no more than ArmoniK needs.
+- PostgreSQL needs logical replication enabled, and a user allowed to replicate.
+- Without KEDA, each partition keeps `replicas` pods.
+- Not available: the backends deployed in the cluster whose credentials go through External Secrets (MongoDB, Redis...), external secret stores, and references to another namespace. The render fails and names the value to change.
+
 ### Check and uninstall
 
 The release `NOTES.txt` reports the status of each operator:
@@ -489,6 +508,18 @@ dependencies:
         enabled: true     # no provider set -> uses the shared issuer
 ```
 
+### Example 6: use an existing certificate
+
+```yaml
+# Keys tls.crt and tls.key; cert-manager is not involved
+ingress:
+  tls:
+    enabled: true
+    existingSecret: my-certificate
+    certManager:
+      enabled: false
+```
+
 ### Pitfalls
 
 - **MongoDB rejects `selfSigned`**: replica set members must share a CA. Use `ca`, `vault`, `acme`, `venafi` or `googleCas`.
@@ -506,6 +537,8 @@ Full details: [`cert-manager-issuer.md`](cert-manager-issuer.md).
 | Show a chart's values | `helm show values $REPO/<chart> --version $VERSION` |
 | Mirror images to a private registry | `global.imageRegistry=my-registry.example.com/mirror` |
 | Install the operators once | `helm install armonik-operators $REPO/armonik-operators --version $VERSION -n operators` |
+| Install without operators | [`operator-free-values.yaml`](armonik/ci/operator-free-values.yaml), see [Without operators](#without-operators) |
+| Give running tasks time to finish on shutdown | `compute-plane.partitionCommon.drainSeconds` |
 | Consume external operators | `global.armonik.operators.<op>.deploy=false` + `namespace=operators` |
 | Disable a component | `<component>.enabled=false` (e.g. `ingress.enabled=false`) |
 | Disable a dependency | `dependencies.<name>.enabled=false` |

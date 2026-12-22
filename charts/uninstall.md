@@ -46,6 +46,9 @@ sweeps below select by label.
 | **Operators installed beforehand** (`deploy=false`, `available=true`) | [Case A](#case-a): plain `helm uninstall` | [Case C](#case-c): nothing wedged, check leftovers |
 | **Operators installed by this release** (`deploy=true`) | [Case B](#case-b): drain the CRs, then uninstall | [Case D](#case-d): recover the wedged CRDs by hand |
 
+With no operator at all (every `available=false`), there is no custom resource and no hook: a plain
+`helm uninstall` removes everything but the Secrets you created.
+
 Variables used throughout:
 
 ```sh

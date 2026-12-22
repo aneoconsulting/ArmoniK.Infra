@@ -1,0 +1,93 @@
+# Operator-free profile: no operator, CRD, custom resource or Helm hook. PostgreSQL, object storage and
+# queue are managed services; the credentials are plain Secrets of the release namespace, created
+# beforehand (charts/user-guide.md, "Without operators"). AWS here, the GCP variant in the comments.
+# Copy it and replace the example.com and 123456789012 placeholders.
+global:
+  armonik:
+    operators:
+      externalSecrets: {deploy: false, available: false}
+      keda: {deploy: false, available: false}
+      certManager: {deploy: false, available: false}
+      mongodbOperator: {deploy: false, available: false}
+      postgresqlOperator: {deploy: false, available: false}
+      prometheusOperator: {deploy: false, available: false}
+      googleCasIssuer: {deploy: false, available: false}
+    database:
+      existingSecret: armonik-database  # keys username and password
+      caSecret: armonik-database-ca  # key ca.crt
+
+dependencies:
+  externalPostgresql:
+    enabled: true
+    host: armonik.cluster-example.eu-west-1.rds.amazonaws.com
+    database: armonik
+  # No credentials on S3 and SQS: the pods use their AWS identity.
+  s3:
+    enabled: true
+    region: eu-west-1
+    bucketName: armonik-objects
+  sqs:
+    enabled: true
+    region: eu-west-1
+    prefix: armonik-
+  # GCP: replace s3 and sqs with
+  # gcs:
+  #   enabled: true
+  #   projectId: my-project
+  #   bucketName: armonik-objects
+  # pubsub:
+  #   enabled: true
+  #   projectId: my-project
+  #   prefix: armonik-
+  mongodb:
+    enabled: false
+  mongodb-exporter:
+    enabled: false
+  redis:
+    enabled: false
+  activemq:
+    enabled: false
+  grafana:
+    enabled: false
+  fluent-bit:
+    enabled: false
+  seq:
+    enabled: false
+
+control-plane:
+  replicas: 2
+  # It reads Prometheus.
+  podDeletionCost:
+    enabled: false
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/armonik-control-plane
+      # GCP: iam.gke.io/gcp-service-account: armonik@my-project.iam.gserviceaccount.com
+
+compute-plane:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/armonik-compute-plane
+      # GCP: iam.gke.io/gcp-service-account: armonik@my-project.iam.gserviceaccount.com
+  partitionCommon:
+    # Without KEDA, a fixed number of pods per partition.
+    replicas: 2
+    drainSeconds: 50
+  partitions:
+    # The demo partitions of the default values.
+    default: null
+    stream: null
+    htcmock: null
+    my-partition:
+      worker:
+        image:
+          repository: registry.example.com/my-worker
+          tag: "1.0.0"
+
+ingress:
+  replicas: 2
+  tls:
+    enabled: true
+    existingSecret: armonik-ingress-tls  # keys tls.crt and tls.key
+    certManager:
+      enabled: false

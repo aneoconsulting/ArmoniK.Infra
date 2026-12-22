@@ -157,13 +157,18 @@ To add a standalone control-plane (with optional external partitions):
 **********************************************************
 UNINSTALLING (full procedure and recovery steps: charts/uninstall.md)
 
-{{- /* CR types that are Helm hooks, i.e. whose operator this release installs (charts/uninstall.md). */}}
 {{- $ops := include "armonik.operators" $ | fromYaml }}
-{{- $drain := list }}
-{{- if $ops.keda.deploy }}{{ $drain = append $drain "scaledobjects.keda.sh" }}{{ end }}
-{{- if $ops.externalSecrets.deploy }}{{ $drain = concat $drain (list "externalsecrets.external-secrets.io" "secretstores.external-secrets.io") }}{{ end }}
-{{- if $ops.certManager.deploy }}{{ $drain = concat $drain (list "certificates.cert-manager.io" "issuers.cert-manager.io") }}{{ end }}
-{{- if $drain }}
+{{- $drain := include "armonik.uninstall.types" $ | fromYamlArray }}
+{{- if and $drain (list .Values "uninstallCleanup" "enabled" | include "armonik.utils.index") }}
+This release installs its own operators. A pre-delete Job deletes their custom resources while they still run, so a
+plain uninstall is enough:
+
+     helm uninstall {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+If the Job fails, the uninstall stops before deleting anything else. Read its logs, then run the uninstall again:
+
+     kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/component=uninstall,app.kubernetes.io/instance={{ .Release.Name }}
+{{- else if $drain }}
 This release installs its own operators, so the custom resources below are Helm hooks, which
 helm uninstall does NOT delete. Delete them FIRST, while the operators still run, or their CRDs hang
 in Terminating on orphaned resources no controller can finalize:

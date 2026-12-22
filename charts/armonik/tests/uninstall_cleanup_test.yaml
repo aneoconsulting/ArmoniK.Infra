@@ -1,0 +1,62 @@
+suite: uninstall cleanup Job
+release:
+  name: t
+  namespace: ns
+templates:
+  - uninstall-cleanup.yaml
+tests:
+  - it: deletes the custom resources of the operators this release installs, before the uninstall
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-delete
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "for type in scaledobjects.keda.sh externalsecrets.external-secrets.io secretstores.external-secrets.io certificates.cert-manager.io issuers.cert-manager.io; do"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "for namespace in ns; do"
+  - it: may only delete those types
+    documentSelector:
+      path: kind
+      value: Role
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["cert-manager.io"]
+              resources: ["certificates", "issuers"]
+              verbs: ["get", "list", "watch", "delete"]
+            - apiGroups: ["external-secrets.io"]
+              resources: ["externalsecrets", "secretstores"]
+              verbs: ["get", "list", "watch", "delete"]
+            - apiGroups: ["keda.sh"]
+              resources: ["scaledobjects"]
+              verbs: ["get", "list", "watch", "delete"]
+  - it: leaves out an operator installed by another release
+    set:
+      global.armonik.operators.certManager.deploy: false
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: cert-manager.io
+  - it: renders nothing when every operator comes from another release
+    set:
+      global.armonik.operators.keda.deploy: false
+      global.armonik.operators.externalSecrets.deploy: false
+      global.armonik.operators.certManager.deploy: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: can be turned off
+    set:
+      uninstallCleanup.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

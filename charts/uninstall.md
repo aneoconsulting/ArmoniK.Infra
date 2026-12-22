@@ -44,7 +44,7 @@ sweeps below select by label.
 | | Release still installed | Release already uninstalled |
 |---|---|---|
 | **Operators installed beforehand** (`deploy=false`, `available=true`) | [Case A](#case-a): plain `helm uninstall` | [Case C](#case-c): nothing wedged, check leftovers |
-| **Operators installed by this release** (`deploy=true`) | [Case B](#case-b): drain the CRs, then uninstall | [Case D](#case-d): recover the wedged CRDs by hand |
+| **Operators installed by this release** (`deploy=true`) | [Case B](#case-b): the umbrella drains the CRs itself | [Case D](#case-d): recover the wedged CRDs by hand |
 
 Variables used throughout:
 
@@ -78,7 +78,22 @@ External Secrets' among them. The apiserver cascade-deletes the orphans, which w
 `externalsecrets.external-secrets.io/externalsecret-cleanup`, and their controllers died in the same
 uninstall. The CRDs stay `Terminating` forever.
 
-Delete the CRs first, **while the operators still run**:
+The umbrella handles it with a `pre-delete` Job (`uninstallCleanup`, on by default), which deletes the CRs of the
+release while the operators still run:
+
+```sh
+helm uninstall "$RELEASE" -n "$NS"
+```
+
+If the Job fails, the uninstall stops there. Its logs say which CR is stuck, usually because its operator is down:
+
+```sh
+kubectl logs -n "$NS" -l app.kubernetes.io/component=uninstall,app.kubernetes.io/instance="$RELEASE"
+```
+
+Once the operator is back, run `helm uninstall` again.
+
+With `uninstallCleanup.enabled=false`, or from a tool that ignores Helm hooks, delete the CRs by hand first:
 
 ```sh
 for t in scaledobjects.keda.sh \
@@ -267,5 +282,5 @@ Knobs that reduce manual cleanup for repeated install/uninstall. Paths are from 
 | `dependencies.mongodb.finalizers: ["percona.com/delete-psmdb-pvc"]` | psmdb deletes the database PVCs with the `PerconaServerMongoDB` CR. Throwaway environments only. It needs the operator alive at deletion time, so a bare uninstall in Case B defeats it. |
 
 Nothing makes hooked CRs go away with the release: a `helm.sh/hook-delete-policy` would delete them
-right after they are applied. Pre-installing the operators (Case A) is the configuration with a
-clean teardown.
+right after they are applied. The `uninstallCleanup` Job of the umbrella deletes them, and pre-installing the operators
+(Case A) does without it.
